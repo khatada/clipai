@@ -43,6 +43,11 @@ internal static class Program
                 pendingTextToken = token;
                 return delayedText.Task;
             }
+            if (instruction == "短くする = テスト")
+            {
+                Equal("文章", text, "Saved instruction sends only the selection");
+                return Task.FromResult("文");
+            }
             requests.Add(text);
             return Task.FromResult(requests.Count switch
             {
@@ -143,6 +148,19 @@ internal static class Program
         delayedText.SetResult("遅れて届いた結果");
         WaitForUi(() => Find<Button>(firstTextTab, button => button.Text == "AI編集").Enabled);
         Equal("手入力2", result.Text, "Canceled text request preserves the result");
+        var savedAction = Find<Button>(firstTextTab, button => button.Text == "定型指示で編集");
+        Equal(false, savedAction.Visible, "No action before a saved instruction is configured");
+        EditSettings(window, dialog =>
+            Find<TextBox>(dialog, box => box.AccessibleName == "定型指示").Text = "短くする = テスト", accept: true);
+        var source = Find<TextBox>(firstTextTab, box => box.ReadOnly);
+        source.Select(source.Text.IndexOf("文章", StringComparison.Ordinal), "文章".Length);
+        Click(firstTextTab, "定型指示で編集");
+        Equal("元の文", result.Text, "Saved instruction preserves surrounding source");
+        Click(firstTextTab, "元に戻す");
+        Equal("手入力2", result.Text, "One undo reverts a saved instruction");
+        EditSettings(window, dialog =>
+            Find<TextBox>(dialog, box => box.AccessibleName == "定型指示").Clear(), accept: true);
+        Equal(false, savedAction.Visible, "Clearing the instruction hides the action");
         CheckConfiguredOcr(window, tabs, imageRequests);
         Console.WriteLine("PASS: screenshot OCR consent, configured LLM request, editable text tab");
         window.Close();
@@ -644,6 +662,7 @@ internal static class Program
                 Find<TextBox>(dialog, box => box.AccessibleName == "API URL").Text = "https://example.invalid/api/v1/responses";
                 Find<TextBox>(dialog, box => box.AccessibleName == "モデル").Text = "test/model";
                 Find<TextBox>(dialog, box => box.AccessibleName == "APIキー").Text = "gui-check-secret";
+                Find<TextBox>(dialog, box => box.AccessibleName == "定型指示").Text = "短くする = テスト";
             }, accept: true);
             var textTab = tabs.SelectedTab!;
             Find<TextBox>(textTab, box => !box.Multiline).Text = "復元する指示";
@@ -685,6 +704,7 @@ internal static class Program
         Equal(true, settings?.DarkMode ?? false, "Restored appearance came from the INI");
         Equal(new LlmSettings(LlmProvider.OpenRouter, "https://example.invalid/api/v1/responses", "test/model", "gui-check-secret"),
             settings?.Llm, "Provider, URL, model and DPAPI key survive restart");
+        Equal("短くする = テスト", settings?.SavedInstruction, "Saved instruction survives restart");
         var ini = File.ReadAllText(Path.Combine(directory, AppSettings.FileName));
         Equal(false, ini.Contains("gui-check-secret", StringComparison.Ordinal), "The INI never contains the plaintext API key");
         var textTab = tabs.TabPages[0];
