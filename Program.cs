@@ -76,7 +76,7 @@ internal sealed class PreviewForm : Form
 
 internal sealed class TextItemView : UserControl
 {
-    private readonly TextBox source = new() { Multiline = true, ReadOnly = true };
+    private readonly TextBox source = new() { Multiline = true, ReadOnly = true, HideSelection = false, AccessibleName = "原文" };
     private readonly TextBox result = new() { Multiline = true, AcceptsReturn = true, AcceptsTab = true };
     private readonly TextBox instruction = new() { PlaceholderText = "例：誤字脱字を直す" };
     private readonly Button edit = new() { Text = "AI編集", AutoSize = true };
@@ -98,7 +98,7 @@ internal sealed class TextItemView : UserControl
         instruction.Dock = DockStyle.Fill;
         layout.Controls.Add(instruction, 0, 0);
         layout.SetColumnSpan(instruction, 2);
-        layout.Controls.Add(new Label { Text = "原文", AutoSize = true }, 0, 1);
+        layout.Controls.Add(new Label { Text = "原文（選択するとその範囲だけ編集）", AutoSize = true }, 0, 1);
         layout.Controls.Add(new Label { Text = "編集後（編集可）", AutoSize = true }, 1, 1);
 
         foreach (var box in new[] { source, result })
@@ -134,17 +134,30 @@ internal sealed class TextItemView : UserControl
             return;
         }
 
-        var hadResult = copy.Enabled;
-        edit.Enabled = copy.Enabled = result.Enabled = false;
-        status.Text = "編集中…";
+        TextEditScope scope;
         try
         {
-            var edited = await PatchAgent.EditAsync(source.Text, instruction.Text, lifetime.Token);
+            scope = TextEditScope.Capture(source.Text, source.SelectionStart, source.SelectionLength, source.SelectedText);
+        }
+        catch (ArgumentException ex)
+        {
+            status.Text = ex.Message;
+            return;
+        }
+
+        var editInstruction = instruction.Text;
+        var hadResult = copy.Enabled;
+        edit.Enabled = copy.Enabled = result.Enabled = false;
+        status.Text = scope.IsSelection ? "選択範囲を編集中…" : "原文全体を編集中…";
+        try
+        {
+            var edited = await PatchAgent.EditAsync(scope.Input, editInstruction, lifetime.Token);
             if (IsDisposed || lifetime.IsCancellationRequested)
                 return;
-            result.Text = edited;
+            result.Text = scope.ComposeResult(edited);
             copy.Enabled = true;
-            status.Text = edited == source.Text ? "変更なし" : "編集結果を確認してください";
+            status.Text = edited == scope.Input ? "変更なし"
+                : scope.IsSelection ? "選択範囲を編集しました" : "編集結果を確認してください";
         }
         catch (Exception ex) when (!lifetime.IsCancellationRequested)
         {

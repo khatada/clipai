@@ -9,3 +9,4 @@ jobs:
         with:
           dotnet-version: '9.0.x'
       - run: dotnet build ClipAi.csproj --configuration Release
+      - run: dotnet run --project tests/ClipAi.Checks.csproj --configuration Release
