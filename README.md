@@ -2,7 +2,16 @@
 
 Windowsのクリップボードからテキストを取り込み、AIで部分編集するWinFormsアプリです。
 
-## 起動
+## Windows向けの配布版
+
+[GitHub Releases](https://github.com/khatada/clipai/releases) から `ClipAI-win-x64.zip` をダウンロードし、展開します。Windows x64向けの配布版には.NETランタイムが含まれます。AI編集を使う場合は、PowerShellでAPIキーを設定して同じセッションから起動します。
+
+```powershell
+$env:OPENAI_API_KEY = '<APIキー>'
+.\ClipAi.exe
+```
+
+## ソースから起動
 
 Windowsと.NET 9 SDKが必要です。鉤括弧の中を自分のOpenAI APIキーに差し替えてください。
 

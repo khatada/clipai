@@ -1,5 +1,16 @@
-name: Windows build
-on: [push, pull_request]
+name: Windows build and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest
@@ -8,4 +19,45 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '9.0.x'
-      - run: dotnet build ClipAi.csproj --configuration Release
+      - name: Publish Windows x64
+        run: dotnet publish ClipAi.csproj -c Release -r win-x64 --self-contained true -p:DebugType=None -o publish/win-x64
+      - name: Package Windows build
+        shell: pwsh
+        run: |
+          if (-not (Test-Path publish/win-x64/ClipAi.exe -PathType Leaf)) {
+            throw 'ClipAi.exe is missing from the publish output.'
+          }
+          Compress-Archive -Path publish/win-x64/* -DestinationPath ClipAI-win-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClipAI-win-x64
+          path: ClipAI-win-x64.zip
+          if-no-files-found: error
+
+  release:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ClipAI-win-x64
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: v0.1.${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" ClipAI-win-x64.zip --clobber
+          else
+            gh release create "$RELEASE_TAG" ClipAI-win-x64.zip \
+              --target "$GITHUB_SHA" --title "ClipAI $RELEASE_TAG" --generate-notes
+          fi
+          gh release view "$RELEASE_TAG" --json url,assets \
+            --jq 'select(any(.assets[]; .name == "ClipAI-win-x64.zip" and .size > 0)).url' \
+            | grep -E '^https://'
