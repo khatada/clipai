@@ -7,6 +7,7 @@ internal sealed class SettingsDialog : Form
     private readonly TextBox model = new() { Dock = DockStyle.Fill, AccessibleName = "モデル" };
     private readonly TextBox apiKey = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true, AccessibleName = "APIキー" };
     private readonly CheckBox clearKey = new() { Text = "保存済みのキーを削除", AutoSize = true };
+    private readonly TextBox savedInstruction = new() { Dock = DockStyle.Fill, AccessibleName = "定型指示" };
     private readonly Label validation = new() { AutoSize = true, MaximumSize = new Size(480, 0) };
 
     public AppSettings SelectedSettings { get; private set; }
@@ -15,8 +16,8 @@ internal sealed class SettingsDialog : Form
     {
         SelectedSettings = current;
         Text = "ClipAI 設定";
-        ClientSize = new Size(535, 355);
-        MinimumSize = new Size(470, 355);
+        ClientSize = new Size(535, 385);
+        MinimumSize = new Size(470, 385);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MaximizeBox = MinimizeBox = false;
@@ -28,6 +29,7 @@ internal sealed class SettingsDialog : Form
         provider.SelectedIndex = (int)current.Llm.Provider;
         url.Text = current.Llm.Url;
         model.Text = current.Llm.Model;
+        savedInstruction.Text = current.SavedInstruction;
         clearKey.Visible = current.Llm.ApiKey.Length > 0;
 
         var controls = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 2 };
@@ -42,6 +44,7 @@ internal sealed class SettingsDialog : Form
         AddRow(controls, "モデル", model);
         AddRow(controls, "APIキー", apiKey);
         AddRow(controls, "", clearKey);
+        AddRow(controls, "定型指示", savedInstruction);
 
         var shortcut = new Button { Text = "ショートカットを設定", AutoSize = true };
         var shortcutStatus = new Label { Text = ClipboardActivation.ShortcutKeys, AutoSize = true };
@@ -104,7 +107,10 @@ internal sealed class SettingsDialog : Form
             if (!clearKey.Checked && key.Length == 0 && input.SameEndpoint(current.Llm))
                 key = current.Llm.ApiKey;
 
-            SelectedSettings = new AppSettings(dark.Checked, transparent.Checked) { Llm = input with { ApiKey = key } };
+            SelectedSettings = new AppSettings(dark.Checked, transparent.Checked) {
+                Llm = input with { ApiKey = key },
+                SavedInstruction = savedInstruction.Text.ReplaceLineEndings(" ").Trim()
+            };
             DialogResult = DialogResult.OK;
         };
 
