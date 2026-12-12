@@ -87,6 +87,57 @@ checks["bounds large changes while preserving matching boundaries"] = () =>
     Equal(new DiffLine(DiffKind.Context, "終了"), lines[^1]);
 };
 
+checks["manual edits and a multi-patch AI result undo and redo as separate steps"] = () =>
+{
+    var history = new TextEditHistory();
+    history.Record(new TextEditState("手入力", true));
+    var edited = V4aPatch.Apply("誤字", "@@\n-誤字\n+訂正\n");
+    edited = V4aPatch.Apply(edited, "@@\n-訂正\n+訂正済み\n");
+    history.Record(new TextEditState(edited, true));
+    history.Record(new TextEditState("手直し", true));
+    history.Undo();
+    Equal("訂正済み", history.Current.Text);
+    history.Undo();
+    Equal("手入力", history.Current.Text);
+    history.Undo();
+    Equal(new TextEditState("", false), history.Current);
+    Equal(false, history.CanUndo);
+    history.Redo();
+    history.Redo();
+    Equal("訂正済み", history.Current.Text);
+    history.Redo();
+    Equal("手直し", history.Current.Text);
+    Equal(false, history.CanRedo);
+};
+checks["new changes discard redo without affecting another tab"] = () =>
+{
+    var first = new TextEditHistory();
+    var second = new TextEditHistory();
+    first.Record(new TextEditState("A", true));
+    first.Record(new TextEditState("B", true));
+    second.Record(new TextEditState("別タブ", true));
+    first.Undo();
+    first.Record(first.Current);
+    Equal(true, first.CanRedo);
+    first.Record(new TextEditState("", true));
+    Equal(false, first.CanRedo);
+    Equal(new TextEditState("", true), first.Current);
+    Equal("別タブ", second.Current.Text);
+};
+checks["history retains the most recent edit when its size limit is exceeded"] = () =>
+{
+    var history = new TextEditHistory();
+    var large = new string('x', 2_000_000);
+    history.Record(new TextEditState(large, true));
+    history.Record(new TextEditState("second", true));
+    history.Record(new TextEditState("third", true));
+    history.Undo();
+    Equal("second", history.Current.Text);
+    Equal(false, history.CanUndo);
+    history.Redo();
+    Equal("third", history.Current.Text);
+};
+
 foreach (var (name, check) in checks)
 {
     check();
