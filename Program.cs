@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 internal static class Program
@@ -74,12 +75,12 @@ internal sealed class PreviewForm : Form
 {
     private readonly TabControl tabs = new() { Dock = DockStyle.Fill };
     private readonly string? settingsPath;
-    private AppearanceSettings appearance;
+    private AppSettings appearance = new();
     private bool migrateAppearance;
     private readonly FlowLayoutPanel tools = new() { Dock = DockStyle.Top, AutoSize = true };
     private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
     private readonly Button closeItem = new() { Text = "タブを閉じる", AutoSize = true, Enabled = false };
-    private readonly Func<string, string, CancellationToken, Task<string>>? editText;
+    private readonly Func<string, string, CancellationToken, Task<string>> editText;
     private readonly Label saveStatus = new() { AutoSize = true, Visible = false, Margin = new Padding(8, 7, 0, 0) };
     private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 350 };
     private WorkspaceStore? workspace;
@@ -92,8 +93,8 @@ internal sealed class PreviewForm : Form
     public PreviewForm(Func<string, string, CancellationToken, Task<string>>? editText = null,
         string? workspaceDirectory = null, bool importOnStartup = false)
     {
-        this.editText = editText;
-        settingsPath = workspaceDirectory is null ? null : Path.Combine(workspaceDirectory, AppearanceSettings.FileName);
+        this.editText = editText ?? ((text, instruction, token) => PatchAgent.EditAsync(text, instruction, appearance.Llm, token));
+        settingsPath = workspaceDirectory is null ? null : Path.Combine(workspaceDirectory, AppSettings.FileName);
         Text = "ClipAI";
         Width = 960;
         Height = 600;
@@ -145,13 +146,13 @@ internal sealed class PreviewForm : Form
 
         try
         {
-            var saved = AppearanceSettings.Load(settingsPath);
+            var saved = AppSettings.Load(settingsPath);
             migrateAppearance = saved is null;
-            appearance = saved ?? default;
+            appearance = saved ?? new AppSettings();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or FormatException)
         {
-            ShowSaveStatus("表示設定を読み込めませんでした。");
+            ShowSaveStatus("settings.iniを読み込めませんでした。");
         }
     }
 
@@ -168,7 +169,7 @@ internal sealed class PreviewForm : Form
         }
     }
 
-    private bool TrySaveAppearance(AppearanceSettings settings)
+    private bool TrySaveAppearance(AppSettings settings)
     {
         if (settingsPath is null)
             return true;
@@ -178,9 +179,9 @@ internal sealed class PreviewForm : Form
             settings.Save(settingsPath);
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
         {
-            ShowSaveStatus("表示設定を保存できませんでした。");
+            ShowSaveStatus("settings.iniに保存できませんでした。");
             return false;
         }
     }
@@ -328,7 +329,7 @@ internal sealed class PreviewForm : Form
 
                 if (migrateAppearance)
                 {
-                    appearance = new AppearanceSettings(snapshot.DarkMode, snapshot.TransparentBackground);
+                    appearance = new AppSettings(snapshot.DarkMode, snapshot.TransparentBackground);
                     TrySaveAppearance(appearance);
                 }
                 nextItemNumber = snapshot.NextItemNumber;
@@ -470,10 +471,10 @@ internal sealed class TextItemView : UserControl
     public WorkspaceItem CaptureWorkspaceItem(string title) =>
         new(title, source.Text, instruction.Text, result.Text, history.Current.HasResult || pendingManualEdit, null);
 
-    public TextItemView(string clipboardText, Func<string, string, CancellationToken, Task<string>>? editText = null,
+    public TextItemView(string clipboardText, Func<string, string, CancellationToken, Task<string>> editText,
         WorkspaceItem? restored = null)
     {
-        this.editText = editText ?? PatchAgent.EditAsync;
+        this.editText = editText;
         history = restored is null
             ? new TextEditHistory()
             : new TextEditHistory(new TextEditState(restored.Result, restored.HasResult));
