@@ -60,6 +60,7 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
 {
     public const string FileName = "settings.ini";
     public LlmSettings Llm { get; init; } = new();
+    public string SavedInstruction { get; init; } = "";
 
     public static AppSettings? Load(string path)
     {
@@ -93,6 +94,7 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
             bool.TryParse(values.GetValueOrDefault("Appearance.DarkMode"), out var dark) && dark,
             bool.TryParse(values.GetValueOrDefault("Appearance.TransparentBackground"), out var transparent) && transparent)
         {
+            SavedInstruction = values.GetValueOrDefault("Editing.SavedInstruction", ""),
             Llm = new LlmSettings(provider, values.GetValueOrDefault("LLM.Url", ""),
                 values.GetValueOrDefault("LLM.Model", ""), key)
         };
@@ -113,6 +115,9 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
             Url={Llm.Url}
             Model={Llm.Model}
             ApiKeyProtected={key}
+
+            [Editing]
+            SavedInstruction={SavedInstruction}
             """;
         WorkspaceStore.WriteAtomic(path, file => file.Write(Encoding.UTF8.GetBytes(contents + "\n")));
     }
