@@ -54,6 +54,10 @@ AI編集を押すと編集対象のテキストと指示をOpenAI APIに送信�
 
 AI編集はプレーンテキストが対象です。テキストのプレビューは原文と結果の左右表示です。
 
+## 開発方針
+
+今後の改善項目と優先順位は [VISION.md](VISION.md#次に取り組む順序) に記載しています。
+
 ## 動作チェック
 
 `dotnet run --project tests/ClipAi.Checks.csproj --configuration Release` で、選択範囲の合成、V4A適用、差分表示の計算、編集履歴をAPIキーなしで確認できます。
