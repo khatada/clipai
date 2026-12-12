@@ -301,7 +301,11 @@ internal sealed class TextItemView : UserControl
             text.SelectionBackColor = color;
             text.SelectionColor = Color.Black;
         }
-        text.Select(0, 0);
+        dialog.Shown += (_, _) =>
+        {
+            text.Select(highlights[0].Start, 0);
+            text.ScrollToCaret();
+        };
 
         var close = new Button { Text = "閉じる", Dock = DockStyle.Bottom, DialogResult = DialogResult.Cancel };
         dialog.Controls.Add(text);
