@@ -16,6 +16,9 @@ internal static class Program
 internal sealed class PreviewForm : Form
 {
     private readonly TabControl tabs = new() { Dock = DockStyle.Fill };
+    private readonly CheckBox darkMode = new() { Text = "ダークモード", AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
+    private readonly CheckBox transparentBackground = new() { Text = "背景透過", AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
+    private readonly FlowLayoutPanel tools = new() { Dock = DockStyle.Top, AutoSize = true };
     private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
     private readonly Button closeItem = new() { Text = "タブを閉じる", AutoSize = true, Enabled = false };
     private readonly Func<string, string, CancellationToken, Task<string>>? editText;
@@ -25,6 +28,8 @@ internal sealed class PreviewForm : Form
     private bool workspaceReady;
     private bool workspaceDirty;
     private int nextItemNumber = 1;
+
+    internal bool DarkMode => darkMode.Checked;
 
     public PreviewForm(Func<string, string, CancellationToken, Task<string>>? editText = null,
         string? workspaceDirectory = null)
@@ -37,8 +42,11 @@ internal sealed class PreviewForm : Form
         StartPosition = FormStartPosition.CenterScreen;
 
         var addItem = new Button { Text = "クリップボードから追加", AutoSize = true };
-        var tools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false };
-        tools.Controls.AddRange([addItem, closeItem, saveStatus, status]);
+        transparentBackground.Enabled = WindowAppearance.SupportsBackdrop;
+        tools.Controls.AddRange([addItem, closeItem, darkMode, transparentBackground, saveStatus, status]);
+        tabs.DrawItem += DrawTab;
+        darkMode.CheckedChanged += (_, _) => ChangeAppearance();
+        transparentBackground.CheckedChanged += (_, _) => ChangeAppearance();
         Controls.Add(tabs);
         Controls.Add(tools);
 
@@ -46,6 +54,7 @@ internal sealed class PreviewForm : Form
         {
             if (!RestoreWorkspace(workspaceDirectory))
                 AddClipboardItem();
+            ApplyAppearance();
         };
         tabs.SelectedIndexChanged += (_, _) => ScheduleWorkspaceSave();
         saveTimer.Tick += (_, _) => SaveWorkspace();
@@ -68,6 +77,49 @@ internal sealed class PreviewForm : Form
             status.Text = tabs.TabCount == 0 ? "画像またはテキストをコピーして追加してください" : "";
             ScheduleWorkspaceSave();
         };
+    }
+
+    private void ChangeAppearance()
+    {
+        ApplyAppearance();
+        ScheduleWorkspaceSave();
+    }
+
+    private void ApplyAppearance()
+    {
+        WindowAppearance.ApplyPalette(this, DarkMode);
+        tabs.DrawMode = DarkMode ? TabDrawMode.OwnerDrawFixed : TabDrawMode.Normal;
+        foreach (TabPage tab in tabs.TabPages)
+            tab.UseVisualStyleBackColor = !DarkMode;
+
+        if (!IsHandleCreated)
+            return;
+
+        WindowAppearance.ApplyTitleBar(this, DarkMode);
+        var acrylic = WindowAppearance.ApplyBackdrop(this, transparentBackground.Checked);
+        Padding = acrylic ? new Padding(8) : Padding.Empty;
+        if (acrylic)
+        {
+            // A black GDI client background lets the extended DWM backdrop show through.
+            BackColor = Color.Black;
+            tools.BackColor = Color.Transparent;
+        }
+
+        tabs.Invalidate();
+    }
+
+    private void DrawTab(object? sender, DrawItemEventArgs e)
+    {
+        if (!DarkMode || e.Index < 0 || e.Index >= tabs.TabCount)
+            return;
+
+        using var background = new SolidBrush(e.Index == tabs.SelectedIndex
+            ? Color.FromArgb(66, 66, 66) : Color.FromArgb(32, 32, 32));
+        e.Graphics.FillRectangle(background, e.Bounds);
+        TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, tabs.Font, e.Bounds,
+            tabs.ForeColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        if ((e.State & DrawItemState.Focus) != 0)
+            e.DrawFocusRectangle();
     }
 
     private void AddClipboardItem()
@@ -120,6 +172,11 @@ internal sealed class PreviewForm : Form
             textView.WorkspaceChanged += ScheduleWorkspaceSave;
         var item = new TabPage(title);
         item.Controls.Add(view);
+        if (DarkMode)
+        {
+            item.UseVisualStyleBackColor = false;
+            WindowAppearance.ApplyPalette(item, dark: true);
+        }
         tabs.TabPages.Add(item);
         tabs.SelectedTab = item;
         closeItem.Enabled = true;
@@ -146,6 +203,8 @@ internal sealed class PreviewForm : Form
                     restored.Add((item.Title, view));
                 }
 
+                darkMode.Checked = snapshot.DarkMode;
+                transparentBackground.Checked = WindowAppearance.SupportsBackdrop && snapshot.TransparentBackground;
                 nextItemNumber = snapshot.NextItemNumber;
                 foreach (var (title, view) in restored)
                     AttachItem(title, view);
@@ -197,7 +256,8 @@ internal sealed class PreviewForm : Form
                 else if (tab.Controls[0] is TextItemView text)
                     items.Add(text.CaptureWorkspaceItem(tab.Text));
             }
-            workspace.Save(new WorkspaceSnapshot(tabs.SelectedIndex, nextItemNumber, items));
+            workspace.Save(new WorkspaceSnapshot(tabs.SelectedIndex, nextItemNumber, items,
+                DarkMode, transparentBackground.Checked));
             workspaceDirty = false;
             saveStatus.Visible = false;
         }
@@ -510,6 +570,8 @@ internal sealed class TextItemView : UserControl
                     highlights.Add((start, display.Length - start, color));
             }
         }
+        var dark = FindForm() is PreviewForm { DarkMode: true };
+        WindowAppearance.ApplyPalette(text, dark);
         text.Text = display.ToString();
         foreach (var (start, length, color) in highlights)
         {
@@ -528,6 +590,8 @@ internal sealed class TextItemView : UserControl
         dialog.Controls.Add(summary);
         dialog.Controls.Add(close);
         dialog.CancelButton = close;
+        WindowAppearance.ApplyPalette(dialog, dark);
+        dialog.Shown += (_, _) => WindowAppearance.ApplyTitleBar(dialog, dark);
         dialog.ShowDialog(this);
     }
 
