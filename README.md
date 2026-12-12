@@ -4,19 +4,13 @@ Windowsのクリップボードからテキストを取り込み、AIで部分�
 
 ## Windows向けの配布版
 
-[GitHub Releases](https://github.com/khatada/clipai/releases) から `ClipAI-win-x64.zip` をダウンロードし、展開します。Windows x64向けの配布版には.NETランタイムが含まれます。AI編集を使う場合は、PowerShellでAPIキーを設定して同じセッションから起動します。
-
-```powershell
-$env:OPENAI_API_KEY = '<APIキー>'
-.\ClipAi.exe
-```
+[GitHub Releases](https://github.com/khatada/clipai/releases) から `ClipAI-win-x64.zip` をダウンロードし、展開します。Windows x64向けの配布版には.NETランタイムが含まれます。展開した `ClipAi.exe` を起動し、AI編集を使う場合は **設定** でAPIキーを入力します。
 
 ## ソースから起動
 
-Windowsと.NET 9 SDKが必要です。鉤括弧の中を自分のOpenAI APIキーに差し替えてください。
+Windowsと.NET 9 SDKが必要です。
 
 ```powershell
-$env:OPENAI_API_KEY = '<APIキー>'
 dotnet run --project .\ClipAi.csproj
 ```
 
@@ -68,11 +62,11 @@ TransparentBackground=false
 
 ## AI接続
 
-既定モデルは `gpt-6-luna` です。必要に応じて `OPENAI_MODEL` をResponses APIの `apply_patch` 対応モデルに設定できます。
+**設定** でLLMプロバイダ、API URL、モデル、APIキーを指定します。OpenAIとOpenRouterではURLとモデルの既定値があり、空欄でも使えます。OpenAI互換を選ぶ場合は、`apply_patch` に対応するResponses APIの完全なURLとモデル名を指定します。URLはHTTPS、またはループバックのHTTPを使えます。
 
-AI編集を押すと編集対象のテキストと指示をOpenAI APIに送信します。編集ループにはResponses APIの `previous_response_id` を使います。アプリ内の `clipboard.txt` はメモリ上の作業コピーです。パッチエンジンは行単位の厳密な文脈一致でV4Aを適用し、不一致や曖昧な一致をAPIに返します。
+APIキーはWindows DPAPIで現在のユーザー向けに暗号化し、`settings.ini` の `[LLM]` セクションに保存します。キー欄は空白で開き、同じ接続先では保存済みのキーを保持します。保存したキーを削除するには **保存済みのキーを削除** を選びます。公式の既定URLでは `OPENAI_API_KEY` または `OPENROUTER_API_KEY` も使えます。OpenAIのモデル欄が空白の場合は `OPENAI_MODEL` にも対応します。
 
-AI編集はプレーンテキストが対象です。テキストのプレビューは原文と結果の左右表示です。
+AI編集時には選択した接続先へ編集対象のテキストと指示を送ります。パッチはメモリ上の `clipboard.txt` に適用し、結果はアプリ内で確認できます。
 
 ## 開発方針
 
