@@ -86,7 +86,11 @@ internal sealed class PreviewForm : Form
     private readonly Func<byte[], LlmSettings, CancellationToken, Task<string>> readImageText;
     private readonly Label saveStatus = new() { AutoSize = true, Visible = false, Margin = new Padding(8, 7, 0, 0) };
     private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 350 };
+    private readonly Action? beforeWorkspaceSave;
     private WorkspaceStore? workspace;
+    private Task<bool>? savingWorkspace;
+    private HashSet<Guid> savedImages = [];
+    private HashSet<Guid> savingImageIds = [];
     private bool workspaceReady;
     private bool workspaceDirty;
     private int nextItemNumber = 1;
@@ -95,9 +99,11 @@ internal sealed class PreviewForm : Form
 
     public PreviewForm(Func<string, string, CancellationToken, Task<string>>? editText = null,
         string? workspaceDirectory = null, bool importOnStartup = false,
-        Func<byte[], LlmSettings, CancellationToken, Task<string>>? readImageText = null)
+        Func<byte[], LlmSettings, CancellationToken, Task<string>>? readImageText = null,
+        Action? beforeWorkspaceSave = null)
     {
         this.editText = editText ?? ((text, instruction, token) => PatchAgent.EditAsync(text, instruction, appearance.Llm, token));
+        this.beforeWorkspaceSave = beforeWorkspaceSave;
         this.readImageText = readImageText ?? ((png, settings, token) => ScreenshotOcr.ReadAsync(png, settings, token));
         settingsPath = workspaceDirectory is null ? null : Path.Combine(workspaceDirectory, AppSettings.FileName);
         Text = "ClipAI";
@@ -122,11 +128,13 @@ internal sealed class PreviewForm : Form
             ApplyAppearance();
         };
         tabs.SelectedIndexChanged += (_, _) => ScheduleWorkspaceSave();
-        saveTimer.Tick += (_, _) => SaveWorkspace();
-        FormClosing += (_, _) => SaveWorkspace();
+        saveTimer.Tick += async (_, _) => await SaveInBackgroundAsync();
+        FormClosing += (_, _) => FlushWorkspace();
         Disposed += (_, _) =>
         {
             saveTimer.Dispose();
+            // Dispose can be called without closing the form first.
+            savingWorkspace?.GetAwaiter().GetResult();
             workspace?.Dispose();
         };
         addItem.Click += (_, _) => AddClipboardItem();
@@ -344,6 +352,7 @@ internal sealed class PreviewForm : Form
                     appearance = new AppSettings(snapshot.DarkMode, snapshot.TransparentBackground);
                     TrySaveAppearance(appearance);
                 }
+                savedImages = snapshot.Items.Select(item => item.ImageId).OfType<Guid>().ToHashSet();
                 nextItemNumber = snapshot.NextItemNumber;
                 foreach (var (title, view) in restored)
                     AttachItem(title, view);
@@ -372,35 +381,111 @@ internal sealed class PreviewForm : Form
             return;
 
         workspaceDirty = true;
-        if (!saveTimer.Enabled)
+        if (savingWorkspace is null && !saveTimer.Enabled)
             saveTimer.Start();
     }
 
-    private void SaveWorkspace()
+    private async Task SaveInBackgroundAsync()
     {
         saveTimer.Stop();
-        if (!workspaceDirty || workspace is null)
+        var pending = StartWorkspaceSave();
+        if (pending is null)
             return;
 
+        await pending.ConfigureAwait(false);
         try
         {
-            var items = new List<WorkspaceItem>(tabs.TabCount);
+            await InvokeAsync(() =>
+            {
+                if (IsDisposed || Disposing || !ReferenceEquals(savingWorkspace, pending))
+                    return;
+
+                var changedWhileSaving = workspaceDirty;
+                CompleteWorkspaceSave(pending);
+                if (changedWhileSaving)
+                    ScheduleWorkspaceSave();
+            });
+        }
+        catch (InvalidOperationException) when (IsDisposed || Disposing || !IsHandleCreated) { }
+    }
+
+    private void FlushWorkspace()
+    {
+        saveTimer.Stop();
+        if (savingWorkspace is { } pending)
+            CompleteWorkspaceSave(pending);
+        if (StartWorkspaceSave() is { } latest)
+            CompleteWorkspaceSave(latest);
+    }
+
+    private Task<bool>? StartWorkspaceSave()
+    {
+        if (!workspaceDirty || workspace is not { } store || savingWorkspace is not null)
+            return null;
+
+        var items = new List<WorkspaceItem>(tabs.TabCount);
+        var images = new List<(Guid Id, Image Image)>();
+        try
+        {
             foreach (TabPage tab in tabs.TabPages)
             {
                 if (tab.Controls[0] is ImageItemView image)
                 {
-                    workspace.SaveImage(image.Id, image.Image);
+                    // The writer owns these copies. The live image can still be painted or closed.
+                    if (!savedImages.Contains(image.Id))
+                        images.Add((image.Id, (Image)image.Image.Clone()));
                     items.Add(new WorkspaceItem(tab.Text, null, "", "", false, image.Id));
                 }
                 else if (tab.Controls[0] is TextItemView text)
                     items.Add(text.CaptureWorkspaceItem(tab.Text));
             }
-            workspace.Save(new WorkspaceSnapshot(tabs.SelectedIndex, nextItemNumber, items));
-            workspaceDirty = false;
+        }
+        catch (Exception ex) when (ex is ExternalException or ArgumentException)
+        {
+            foreach (var image in images)
+                image.Image.Dispose();
+            ShowSaveStatus("作業を自動保存できませんでした。");
+            return null;
+        }
+
+        var snapshot = new WorkspaceSnapshot(tabs.SelectedIndex, nextItemNumber, items);
+        var imageIds = items.Select(item => item.ImageId).OfType<Guid>().ToHashSet();
+        workspaceDirty = false;
+        savingImageIds = imageIds;
+        return savingWorkspace = Task.Run(() =>
+        {
+            try
+            {
+                beforeWorkspaceSave?.Invoke();
+                foreach (var image in images)
+                    store.SaveImage(image.Id, image.Image);
+                store.Save(snapshot);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException or ArgumentException)
+            {
+                return false;
+            }
+            finally
+            {
+                foreach (var image in images)
+                    image.Image.Dispose();
+            }
+        });
+    }
+
+    private void CompleteWorkspaceSave(Task<bool> pending)
+    {
+        var saved = pending.GetAwaiter().GetResult();
+        savingWorkspace = null;
+        if (saved)
+        {
+            savedImages = savingImageIds;
             saveStatus.Visible = false;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException or ArgumentException)
+        else
         {
+            workspaceDirty = true;
             ShowSaveStatus("作業を自動保存できませんでした。");
         }
     }
