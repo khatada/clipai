@@ -84,7 +84,7 @@ internal static class Program
         Exception? failure = null;
         window.BeginInvoke((Action)(() =>
         {
-            var dialog = Application.OpenForms.Cast<Form>().SingleOrDefault(form => form.Owner == window);
+            var dialog = Application.OpenForms.Cast<Form>().SingleOrDefault(form => form.Text == "原文と編集結果の差分");
             try
             {
                 if (dialog is null)
