@@ -1,13 +1,28 @@
+using System.Diagnostics;
+using System.Text.Json;
+
 namespace ClipAi.GuiChecks;
 
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+
+        if (args is ["--seed-recovery", var seedDirectory])
+        {
+            SeedRecovery(seedDirectory);
+            return;
+        }
+
+        if (args is ["--check-recovery", var restoreDirectory])
+        {
+            CheckRestoredWorkspace(restoreDirectory);
+            return;
+        }
 
         Clipboard.SetText("元の文章");
         var requests = 0;
@@ -54,6 +69,123 @@ internal static class Program
         Click(firstTextTab, "元に戻す");
         Equal("手入力2", result.Text, "Original tab retains its history");
         Console.WriteLine("PASS: manual and AI undo/redo; independent tab histories");
+        window.Close();
+        CheckRecoveryAfterKill();
+        Console.WriteLine("PASS: text, draft, image and active tab restored after forced process termination");
+    }
+
+    private static void CheckRecoveryAfterKill()
+    {
+        var directory = Directory.CreateTempSubdirectory("clipai-recovery-");
+        try
+        {
+            using (var seed = StartChild("--seed-recovery", directory.FullName))
+            {
+                try
+                {
+                    var deadline = Stopwatch.StartNew();
+                    while (!File.Exists(Path.Combine(directory.FullName, "ready")))
+                    {
+                        if (seed.HasExited || deadline.Elapsed > TimeSpan.FromSeconds(20))
+                            throw new InvalidOperationException("The running GUI did not finish autosaving.");
+                        Thread.Sleep(20);
+                    }
+                    Equal(false, seed.HasExited, "The application was running before forced termination");
+                }
+                finally
+                {
+                    if (!seed.HasExited)
+                        seed.Kill();
+                    if (!seed.WaitForExit(10_000))
+                        throw new InvalidOperationException("The workspace process did not terminate.");
+                }
+            }
+
+            // A partially written staging file must never be loaded as the workspace.
+            File.WriteAllText(Path.Combine(directory.FullName, WorkspaceStore.SnapshotFileName + ".tmp"), "{");
+            using var restored = StartChild("--check-recovery", directory.FullName);
+            if (!restored.WaitForExit(20_000))
+            {
+                restored.Kill();
+                restored.WaitForExit();
+                throw new InvalidOperationException("The reopened GUI did not finish restoring.");
+            }
+            Equal(0, restored.ExitCode, "Reopened GUI verified its recovered workspace");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static Process StartChild(string scenario, string directory)
+    {
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Missing test executable path.");
+        var start = new ProcessStartInfo(executable) { UseShellExecute = false };
+        if (string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(typeof(Program).Assembly.Location);
+        start.ArgumentList.Add(scenario);
+        start.ArgumentList.Add(directory);
+        return Process.Start(start) ?? throw new InvalidOperationException("Could not start recovery test.");
+    }
+
+    private static void SeedRecovery(string directory)
+    {
+        Clipboard.SetText("復元する原文");
+        using var window = new PreviewForm(workspaceDirectory: directory);
+        using var checkSaved = new System.Windows.Forms.Timer { Interval = 50 };
+        window.Shown += (_, _) =>
+        {
+            var tabs = Find<TabControl>(window);
+            var textTab = tabs.SelectedTab!;
+            Find<TextBox>(textTab, box => !box.Multiline).Text = "復元する指示";
+            PasteResult(Find<TextBox>(textTab, box => box.Multiline && !box.ReadOnly), "途中の結果");
+            using var image = new Bitmap(11, 7);
+            image.SetPixel(2, 4, Color.DarkOrange);
+            Clipboard.SetImage(image);
+            Click(window, "クリップボードから追加");
+            tabs.SelectedTab = textTab;
+            checkSaved.Start();
+        };
+        checkSaved.Tick += (_, _) =>
+        {
+            var path = Path.Combine(directory, WorkspaceStore.SnapshotFileName);
+            if (!File.Exists(path))
+                return;
+
+            var snapshot = JsonSerializer.Deserialize<WorkspaceSnapshot>(File.ReadAllText(path));
+            if (snapshot is { SelectedIndex: 0, Items.Count: 2 } && snapshot.Items[0].Result == "途中の結果")
+            {
+                checkSaved.Stop();
+                File.WriteAllText(Path.Combine(directory, "ready"), "saved");
+            }
+        };
+        Application.Run(window);
+    }
+
+    private static void CheckRestoredWorkspace(string directory)
+    {
+        Clipboard.SetText("再起動時のクリップボード");
+        using var window = new PreviewForm(workspaceDirectory: directory);
+        window.Show();
+        Application.DoEvents();
+        var tabs = Find<TabControl>(window);
+        Equal(2, tabs.TabCount, "Only saved tabs are restored");
+        Equal(0, tabs.SelectedIndex, "Previously selected tab");
+        var textTab = tabs.TabPages[0];
+        Equal("復元する原文", Find<TextBox>(textTab, box => box.ReadOnly).Text, "Restored original");
+        Equal("復元する指示", Find<TextBox>(textTab, box => !box.Multiline).Text, "Restored instruction");
+        Equal("途中の結果", Find<TextBox>(textTab, box => box.Multiline && !box.ReadOnly).Text, "Restored draft result");
+        Equal(true, Find<Button>(textTab, button => button.Text == "結果をコピー").Enabled, "Restored result is usable");
+        Equal("再起動時のクリップボード", Clipboard.GetText(), "Restore does not overwrite clipboard");
+
+        tabs.SelectedIndex = 1;
+        var imageTab = tabs.TabPages[1];
+        Equal(new Size(11, 7), Find<PictureBox>(imageTab).Image?.Size ?? Size.Empty, "Restored image dimensions");
+        Click(imageTab, "画像をコピー");
+        using var restoredImage = Clipboard.GetImage() ?? throw new InvalidOperationException("No restored image was copied.");
+        using var pixels = new Bitmap(restoredImage);
+        Equal(Color.DarkOrange.ToArgb(), pixels.GetPixel(2, 4).ToArgb(), "Restored image pixel");
         window.Close();
     }
 
