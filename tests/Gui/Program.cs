@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace ClipAi.GuiChecks;
@@ -45,9 +46,11 @@ internal static class Program
             }
             if (instruction == "短くする = テスト")
             {
-                Equal("文章", text, "Saved instruction sends only the selection");
+                Equal("手入力", text, "Saved instruction sends only the selection");
                 return Task.FromResult("文");
             }
+            if (requests.Count == 1)
+                Equal("短く\r\n意味は保つ", instruction.ReplaceLineEndings("\r\n"), "Prompt preserves multiple lines");
             requests.Add(text);
             return Task.FromResult(requests.Count switch
             {
@@ -62,7 +65,7 @@ internal static class Program
         var tabs = Find<TabControl>(window);
         Equal(1, tabs.TabCount, "Initial text tab");
         var firstTextTab = tabs.SelectedTab!;
-        var editor = Find<TextBox>(firstTextTab, box => box.Multiline && !box.ReadOnly);
+        var editor = Find<TextBox>(firstTextTab, box => box.AccessibleName == "本文");
         var lightBackground = editor.BackColor;
         EditSettings(window, dialog =>
         {
@@ -89,9 +92,9 @@ internal static class Program
         Console.WriteLine("PASS: image import, preview and clipboard round trip");
 
         tabs.SelectedTab = firstTextTab;
-        var result = Find<TextBox>(firstTextTab, box => box.Multiline && !box.ReadOnly);
+        var result = Find<TextBox>(firstTextTab, box => box.AccessibleName == "本文");
         PasteResult(result, "手入力1");
-        Equal(true, Find<Button>(firstTextTab, button => button.Text == "元に戻す").Enabled, "First manual edit entered history");
+        Equal(true, Find<Button>(firstTextTab, button => (button.AccessibleName ?? button.Text) == "元に戻す").Enabled, "First manual edit entered history");
         PasteResult(result, "手入力2");
         CheckDiff(window, firstTextTab);
         Console.WriteLine("PASS: diff dialog shows removed and added text");
@@ -102,21 +105,19 @@ internal static class Program
         Equal("手入力2", result.Text, "Redo manual input");
         Click(firstTextTab, "誤字・脱字を修正");
         Equal(1, requests.Count, "One AI request");
-        Equal("元の文章", requests[0], "Default AI input remains the original");
+        Equal("手入力2", requests[0], "AI edits the current draft");
         Equal("AIで編集した文章", result.Text, "AI result");
         Click(firstTextTab, "元に戻す");
         Equal("手入力2", result.Text, "One undo for an AI response");
         Click(firstTextTab, "やり直す");
         Equal("AIで編集した文章", result.Text, "Redo AI response");
 
-        Find<CheckBox>(firstTextTab, box => box.Text == "編集結果を対象にする").Checked = true;
-        Find<TextBox>(firstTextTab, box => !box.Multiline).Text = "短く";
+        Find<TextBox>(firstTextTab, box => box.AccessibleName == "AIへの指示").Text = "短く\r\n意味は保つ";
         result.Select(result.Text.IndexOf("文章", StringComparison.Ordinal), "文章".Length);
         Click(firstTextTab, "AI編集");
         Equal(2, requests.Count, "One follow-up AI request");
         Equal("文章", requests[1], "Only the selected part of the current result was sent");
         Equal("AIで編集した文", result.Text, "Follow-up preserved the rest of the result");
-        Equal("元の文章", Find<TextBox>(firstTextTab, box => box.ReadOnly).Text, "Original stays intact");
         Click(firstTextTab, "元に戻す");
         Equal("AIで編集した文章", result.Text, "One undo restores the earlier AI result");
         Click(firstTextTab, "やり直す");
@@ -124,9 +125,8 @@ internal static class Program
         Click(firstTextTab, "元に戻す");
         Console.WriteLine("PASS: selected result is refined without changing the original");
 
-        Find<CheckBox>(firstTextTab, box => box.Text == "編集結果を対象にする").Checked = false;
         Click(firstTextTab, "Markdown化");
-        Equal("元の文章", requests[2], "Markdown conversion input");
+        Equal("AIで編集した文章", requests[2], "Markdown conversion uses the current draft");
         Equal(true, result.Text.StartsWith("# 見出し", StringComparison.Ordinal), "Markdown source is editable");
         CheckMarkdownPreview(window, firstTextTab);
         Click(firstTextTab, "元に戻す");
@@ -136,31 +136,49 @@ internal static class Program
         Clipboard.SetText("別のテキスト");
         Click(window, "クリップボードから追加");
         var secondTextTab = tabs.SelectedTab!;
-        Equal(false, Find<Button>(secondTextTab, button => button.Text == "元に戻す").Enabled, "Independent tab history");
+        Equal(false, Find<Button>(secondTextTab, button => (button.AccessibleName ?? button.Text) == "元に戻す").Enabled, "Independent tab history");
         tabs.SelectedTab = firstTextTab;
         Click(firstTextTab, "元に戻す");
         Equal("手入力2", result.Text, "Original tab retains its history");
         Console.WriteLine("PASS: manual and AI undo/redo; independent tab histories");
-        Find<TextBox>(firstTextTab, box => !box.Multiline).Text = "中止テスト";
+        Find<TextBox>(firstTextTab, box => box.AccessibleName == "AIへの指示").Text = "中止テスト";
         Click(firstTextTab, "AI編集");
         Click(firstTextTab, "処理を中止");
         Equal(true, pendingTextToken.IsCancellationRequested, "Text cancellation reaches the LLM client");
         delayedText.SetResult("遅れて届いた結果");
-        WaitForUi(() => Find<Button>(firstTextTab, button => button.Text == "AI編集").Enabled);
+        WaitForUi(() => Find<Button>(firstTextTab, button => (button.AccessibleName ?? button.Text) == "AI編集").Enabled);
         Equal("手入力2", result.Text, "Canceled text request preserves the result");
-        var savedAction = Find<Button>(firstTextTab, button => button.Text == "定型指示で編集");
+        var savedAction = Find<Button>(firstTextTab, button => (button.AccessibleName ?? button.Text) == "定型指示で編集");
         Equal(false, savedAction.Visible, "No action before a saved instruction is configured");
         EditSettings(window, dialog =>
             Find<TextBox>(dialog, box => box.AccessibleName == "定型指示").Text = "短くする = テスト", accept: true);
-        var source = Find<TextBox>(firstTextTab, box => box.ReadOnly);
-        source.Select(source.Text.IndexOf("文章", StringComparison.Ordinal), "文章".Length);
+        result.Select(0, "手入力".Length);
         Click(firstTextTab, "定型指示で編集");
-        Equal("元の文", result.Text, "Saved instruction preserves surrounding source");
+        Equal("文2", result.Text, "Saved instruction preserves surrounding draft");
         Click(firstTextTab, "元に戻す");
         Equal("手入力2", result.Text, "One undo reverts a saved instruction");
         EditSettings(window, dialog =>
             Find<TextBox>(dialog, box => box.AccessibleName == "定型指示").Clear(), accept: true);
         Equal(false, savedAction.Visible, "Clearing the instruction hides the action");
+        var versionButton = Find<Button>(firstTextTab, button => button.AccessibleName == "AI編集のバージョン");
+        Click(firstTextTab, "AI編集のバージョン");
+        var versionMenu = versionButton.ContextMenuStrip!;
+        Equal(5, versionMenu.Items.Count, "Four AI versions plus the imported original");
+        versionMenu.Items.Cast<ToolStripMenuItem>().Single(item => item.Text == "AI編集 2").PerformClick();
+        versionMenu.Close();
+        Equal("AIで編集した文", result.Text, "A previous AI version is restored in the editor");
+        Click(firstTextTab, "元に戻す");
+        Equal("手入力2", result.Text, "Restoring a version preserves the current draft in undo history");
+        Click(firstTextTab, "AI編集のバージョン");
+        versionMenu.Items.Cast<ToolStripMenuItem>().Single(item => item.Text == "取り込んだ原文").PerformClick();
+        versionMenu.Close();
+        Equal("元の文章", result.Text, "Imported original can be restored");
+        var headers = (EditorTabs)tabs;
+        var close = headers.CloseBounds(headers.TabPages.IndexOf(secondTextTab));
+        SendMessage(headers.Handle, 0x0201, IntPtr.Zero, (IntPtr)(close.Left + 2 | ((close.Top + 2) << 16)));
+        Equal(false, headers.TabPages.Contains(secondTextTab), "Clicking the tab header close icon closes that tab");
+        Equal(firstTextTab, tabs.SelectedTab, "Closing an inactive tab keeps the current editor active");
+        Console.WriteLine("PASS: one editor, multiline prompts, AI version restoration and tab header close");
         CheckConfiguredOcr(window, tabs, imageRequests);
         Console.WriteLine("PASS: screenshot OCR consent, configured LLM request, editable text tab");
         window.Close();
@@ -278,7 +296,7 @@ internal static class Program
         Equal(before + 1, tabs.TabCount, "OCR opens a text tab");
         Equal(true, Find<PictureBox>(imageTab).Image is not null, "Original image remains open");
         var extracted = tabs.SelectedTab!;
-        Equal("抽出された文字", Find<TextBox>(extracted, box => box.Multiline && !box.ReadOnly).Text, "OCR result is editable");
+        Equal("抽出された文字", Find<TextBox>(extracted, box => box.AccessibleName == "本文").Text, "OCR result is editable");
         Click(extracted, "結果をコピー");
         Equal("抽出された文字", Clipboard.GetText(), "OCR result can be copied");
 
@@ -288,7 +306,7 @@ internal static class Program
         Click(imageTab, "処理を中止");
         Equal(true, requests.SecondRequest.Task.Result.IsCancellationRequested, "OCR cancellation reaches the HTTP client");
         requests.ReleaseSecondRequest.SetResult(true);
-        WaitForUi(() => Find<Button>(imageTab, button => button.Text == "AIで文字抽出").Enabled);
+        WaitForUi(() => Find<Button>(imageTab, button => (button.AccessibleName ?? button.Text) == "AIで文字抽出").Enabled);
         Equal(before + 1, tabs.TabCount, "Canceled OCR creates no late result tab");
     }
 
@@ -509,7 +527,7 @@ internal static class Program
                     }
 
                     WaitForUi(() => started.IsSet);
-                    var editor = Find<TextBox>(textTab, box => box.Multiline && !box.ReadOnly);
+                    var editor = Find<TextBox>(textTab, box => box.AccessibleName == "本文");
                     tabs.SelectedTab = textTab;
                     PasteResult(editor, "保存処理中の編集");
                     Equal(1, Volatile.Read(ref writes), "Only one writer is active");
@@ -572,7 +590,7 @@ internal static class Program
                 var tabs = Find<TabControl>(window);
                 Equal(2, tabs.TabCount, "Original tab order restored");
                 Equal(0, tabs.TabPages[1].Controls.Count, "Inactive 4K image has no preview allocated");
-                PasteResult(Find<TextBox>(tabs.TabPages[0], box => box.Multiline && !box.ReadOnly), "新しい下書き");
+                PasteResult(Find<TextBox>(tabs.TabPages[0], box => box.AccessibleName == "本文"), "新しい下書き");
                 window.Close();
             }
 
@@ -650,7 +668,7 @@ internal static class Program
     private static void SeedRecovery(string directory)
     {
         Clipboard.SetText("復元する原文");
-        using var window = new PreviewForm(workspaceDirectory: directory);
+        using var window = new PreviewForm((text, instruction, token) => Task.FromResult("AIの保存版"), workspaceDirectory: directory);
         using var checkSaved = new System.Windows.Forms.Timer { Interval = 50 };
         window.Shown += (_, _) =>
         {
@@ -665,8 +683,10 @@ internal static class Program
                 Find<TextBox>(dialog, box => box.AccessibleName == "定型指示").Text = "短くする = テスト";
             }, accept: true);
             var textTab = tabs.SelectedTab!;
-            Find<TextBox>(textTab, box => !box.Multiline).Text = "復元する指示";
-            PasteResult(Find<TextBox>(textTab, box => box.Multiline && !box.ReadOnly), "途中の結果");
+            Find<TextBox>(textTab, box => box.AccessibleName == "AIへの指示").Text = "復元する指示\r\n2行目";
+            Click(textTab, "AI編集");
+            WaitForUi(() => Find<TextBox>(textTab, box => box.AccessibleName == "本文").Text == "AIの保存版");
+            PasteResult(Find<TextBox>(textTab, box => box.AccessibleName == "本文"), "途中の結果");
             using var image = new Bitmap(11, 7);
             image.SetPixel(2, 4, Color.DarkOrange);
             Clipboard.SetImage(image);
@@ -708,10 +728,12 @@ internal static class Program
         var ini = File.ReadAllText(Path.Combine(directory, AppSettings.FileName));
         Equal(false, ini.Contains("gui-check-secret", StringComparison.Ordinal), "The INI never contains the plaintext API key");
         var textTab = tabs.TabPages[0];
-        Equal("復元する原文", Find<TextBox>(textTab, box => box.ReadOnly).Text, "Restored original");
-        Equal("復元する指示", Find<TextBox>(textTab, box => !box.Multiline).Text, "Restored instruction");
-        Equal("途中の結果", Find<TextBox>(textTab, box => box.Multiline && !box.ReadOnly).Text, "Restored draft result");
-        Equal(true, Find<Button>(textTab, button => button.Text == "結果をコピー").Enabled, "Restored result is usable");
+        var windowSnapshot = JsonSerializer.Deserialize<WorkspaceSnapshot>(File.ReadAllText(Path.Combine(directory, WorkspaceStore.SnapshotFileName)))!;
+        Equal("復元する原文", windowSnapshot.Items[0].Source, "Restored original retained for diff and history");
+        Equal("復元する指示\r\n2行目", Find<TextBox>(textTab, box => box.AccessibleName == "AIへの指示").Text, "Restored instruction");
+        Equal("途中の結果", Find<TextBox>(textTab, box => box.AccessibleName == "本文").Text, "Restored draft result");
+        Equal("AIの保存版", windowSnapshot.Items[0].AiVersions?.Single().Text, "AI version survives forced exit");
+        Equal(true, Find<Button>(textTab, button => (button.AccessibleName ?? button.Text) == "結果をコピー").Enabled, "Restored result is usable");
         Equal("再起動時のクリップボード", Clipboard.GetText(), "Restore does not overwrite clipboard");
 
         var imageTab = tabs.TabPages[1];
@@ -795,9 +817,12 @@ internal static class Program
         Equal(value, editor.Text, "Pasted result text");
     }
 
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
     private static void Click(Control root, string caption)
     {
-        var button = Find<Button>(root, item => item.Text == caption);
+        var button = Find<Button>(root, item => (item.AccessibleName ?? item.Text) == caption);
         Equal(true, button.Enabled && button.Visible, $"Button can be clicked: {caption}");
         button.PerformClick();
         Application.DoEvents();

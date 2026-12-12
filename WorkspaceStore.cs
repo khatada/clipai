@@ -2,8 +2,11 @@ using System.Drawing.Imaging;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+internal sealed record AiVersion(int Number, string Text);
+
 internal sealed record WorkspaceItem(
-    string Title, string? Source, string Instruction, string Result, bool HasResult, Guid? ImageId);
+    string Title, string? Source, string Instruction, string Result, bool HasResult, Guid? ImageId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AiVersion[]? AiVersions = null);
 
 internal sealed record WorkspaceSnapshot(
     int SelectedIndex, int NextItemNumber, List<WorkspaceItem> Items,
@@ -36,7 +39,8 @@ internal sealed class WorkspaceStore : IDisposable
         var snapshot = JsonSerializer.Deserialize<WorkspaceSnapshot>(file);
         if (snapshot?.Items is null || snapshot.NextItemNumber < 1 ||
             snapshot.Items.Any(item => item is null || item.Title is null ||
-                (item.ImageId is null && (item.Source is null || item.Instruction is null || item.Result is null))))
+                (item.ImageId is null && (item.Source is null || item.Instruction is null || item.Result is null ||
+                    (item.AiVersions?.Any(version => version is null || version.Text is null) ?? false)))))
             throw new InvalidDataException("Invalid workspace snapshot.");
 
         return snapshot;

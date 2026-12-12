@@ -49,7 +49,14 @@ internal static class WindowAppearance
             _ => dark ? DarkSurface : SystemColors.Control
         };
 
-        if (control is Button button)
+        if (control is IconButton icon)
+        {
+            icon.FlatAppearance.MouseOverBackColor = SystemInformation.HighContrast ? SystemColors.ControlLight :
+                dark ? Color.FromArgb(53, 59, 70) : Color.FromArgb(220, 229, 248);
+            icon.FlatAppearance.MouseDownBackColor = SystemInformation.HighContrast ? SystemColors.ControlDark :
+                dark ? Color.FromArgb(64, 73, 91) : Color.FromArgb(194, 211, 246);
+        }
+        else if (control is Button button)
         {
             button.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
             button.UseVisualStyleBackColor = !dark;
