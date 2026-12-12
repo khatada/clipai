@@ -4,7 +4,9 @@ using System.Text.Json;
 internal sealed record WorkspaceItem(
     string Title, string? Source, string Instruction, string Result, bool HasResult, Guid? ImageId);
 
-internal sealed record WorkspaceSnapshot(int SelectedIndex, int NextItemNumber, List<WorkspaceItem> Items);
+internal sealed record WorkspaceSnapshot(
+    int SelectedIndex, int NextItemNumber, List<WorkspaceItem> Items,
+    bool DarkMode = false, bool TransparentBackground = false);
 
 internal sealed class WorkspaceStore : IDisposable
 {
