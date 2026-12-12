@@ -363,15 +363,16 @@ internal sealed class PreviewForm : Form
     }
 
     private ImageItemView CreateImageView(Image image, Guid? id = null) =>
-        new(image, () => appearance.Llm, readImageText, text =>
+        new(image, () => appearance.Llm, readImageText, (origin, text) =>
         {
+            var select = tabs.SelectedTab?.Controls.Contains(origin) == true;
             var initial = new WorkspaceItem("", text, "", text, true, null);
-            AddItem("抽出テキスト", new TextItemView(text, editText, initial));
+            AddItem("抽出テキスト", new TextItemView(text, editText, initial), select);
         }, id);
 
-    private void AddItem(string label, Control view)
+    private void AddItem(string label, Control view, bool select = true)
     {
-        AttachItem($"{label} {nextItemNumber++}", view);
+        AttachItem($"{label} {nextItemNumber++}", view, select: select);
         ScheduleWorkspaceSave();
     }
 
@@ -634,7 +635,7 @@ internal sealed class ImageItemView : UserControl
     private readonly CancellationTokenSource lifetime = new();
 
     public ImageItemView(Image image, Func<LlmSettings> getSettings,
-        Func<byte[], LlmSettings, CancellationToken, Task<string>> readImageText, Action<string> showText, Guid? id = null)
+        Func<byte[], LlmSettings, CancellationToken, Task<string>> readImageText, Action<ImageItemView, string> showText, Guid? id = null)
     {
         Id = id ?? Guid.NewGuid();
         Image = image;
@@ -742,7 +743,7 @@ internal sealed class ImageItemView : UserControl
                     else
                     {
                         if (extracted is not null)
-                            showText(extracted);
+                            showText(this, extracted);
                         status.Text = message;
                     }
                 }, lifetimeToken);

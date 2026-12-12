@@ -310,6 +310,22 @@ internal static class Program
         requests.ReleaseSecondRequest.SetResult(true);
         WaitForUi(() => FindAction(imageTab, "AIで文字抽出").Enabled);
         Equal(before + 1, tabs.TabCount, "Canceled OCR creates no late result tab");
+
+        ApproveOcr(window, imageTab, send: true);
+        WaitForUi(() => requests.ThirdRequest.Task.IsCompleted);
+        tabs.SelectedIndex = 0;
+        var activeTab = tabs.SelectedTab!;
+        var editor = Find<TextBox>(activeTab, box => box.AccessibleName == "本文");
+        editor.Focus();
+        editor.Select(0, 1);
+        requests.ReleaseThirdRequest.SetResult(true);
+        WaitForUi(() => tabs.TabCount == before + 2);
+        Equal(activeTab, tabs.SelectedTab, "Background OCR preserves the selected tab");
+        Equal(true, editor.Focused, "Background OCR preserves editor focus");
+        Equal(1, editor.SelectionLength, "Background OCR preserves the editing selection");
+        var backgroundResult = tabs.TabPages[tabs.TabCount - 1];
+        Equal("抽出された文字", Find<TextBox>(backgroundResult, box => box.AccessibleName == "本文").Text,
+            "Background OCR adds its result to a separate tab");
     }
 
     private static void WaitForUi(Func<bool> condition)
@@ -358,6 +374,9 @@ internal static class Program
         public TaskCompletionSource<CancellationToken> SecondRequest { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<bool> ReleaseSecondRequest { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public TaskCompletionSource<bool> ThirdRequest { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> ReleaseThirdRequest { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Count++;
@@ -371,6 +390,11 @@ internal static class Program
             {
                 SecondRequest.SetResult(token);
                 await ReleaseSecondRequest.Task;
+            }
+            if (Count == 3)
+            {
+                ThirdRequest.SetResult(true);
+                await ReleaseThirdRequest.Task;
             }
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
