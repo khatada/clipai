@@ -185,6 +185,9 @@ internal sealed class PreviewForm : Form
         {
             appearance = dialog.SelectedSettings;
             ApplyAppearance();
+            foreach (TabPage tab in tabs.TabPages)
+                if (tab.Controls.Count > 0 && tab.Controls[0] is TextItemView text)
+                    text.SetSavedInstruction(appearance.SavedInstruction);
         }
     }
 
@@ -319,7 +322,10 @@ internal sealed class PreviewForm : Form
     private void AttachItem(string title, Control? view, WorkspaceItem? deferredImage = null, bool select = true)
     {
         if (view is TextItemView textView)
+        {
+            textView.SetSavedInstruction(appearance.SavedInstruction);
             textView.WorkspaceChanged += ScheduleWorkspaceSave;
+        }
         var item = new TabPage(title) { Tag = deferredImage };
         if (view is not null)
             item.Controls.Add(view);
@@ -703,6 +709,8 @@ internal sealed class TextItemView : UserControl
     private readonly TextBox instruction = new() { PlaceholderText = "例：誤字脱字を直す" };
     private readonly CheckBox useResult = new() { Text = "編集結果を対象にする", AutoSize = true, Enabled = false };
     private readonly Button edit = new() { Text = "AI編集", AutoSize = true };
+    private readonly Button runSavedInstruction = new() { Text = "定型指示で編集", AutoSize = true, Visible = false };
+    private string savedInstruction = "";
     private readonly Button proofread = new() { Text = "誤字・脱字を修正", AutoSize = true };
     private readonly Button markdown = new() { Text = "Markdown化", AutoSize = true };
     private readonly Button cancel = new() { Text = "処理を中止", AutoSize = true, Visible = false };
@@ -758,7 +766,7 @@ internal sealed class TextItemView : UserControl
         layout.Controls.Add(result, 1, 2);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-        actions.Controls.AddRange([edit, proofread, markdown, cancel, undo, redo, compare, markdownPreview, copy, status]);
+        actions.Controls.AddRange([edit, proofread, markdown, runSavedInstruction, cancel, undo, redo, compare, markdownPreview, copy, status]);
         layout.Controls.Add(actions, 0, 3);
         layout.SetColumnSpan(actions, 2);
         Controls.Add(layout);
@@ -777,6 +785,7 @@ internal sealed class TextItemView : UserControl
         };
         edit.Click += async (_, _) => await RunEditAsync(instruction.Text);
         proofread.Click += async (_, _) => await RunEditAsync(ProofreadInstruction);
+        runSavedInstruction.Click += async (_, _) => await RunEditAsync(savedInstruction);
         markdown.Click += async (_, _) => await RunEditAsync(MarkdownInstruction);
         markdownPreview.Click += (_, _) => ShowMarkdown();
         cancel.Click += (_, _) =>
@@ -801,6 +810,13 @@ internal sealed class TextItemView : UserControl
             WorkspaceChanged?.Invoke();
         };
         copy.Click += (_, _) => CopyResult();
+    }
+
+    public void SetSavedInstruction(string value)
+    {
+        savedInstruction = value;
+        runSavedInstruction.AccessibleDescription = value;
+        runSavedInstruction.Visible = value.Length > 0;
     }
 
     private async Task RunEditAsync(string editInstruction)
@@ -828,7 +844,7 @@ internal sealed class TextItemView : UserControl
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken);
         activeRequest = request;
         cancel.Visible = cancel.Enabled = true;
-        edit.Enabled = proofread.Enabled = markdown.Enabled = result.Enabled = false;
+        edit.Enabled = proofread.Enabled = markdown.Enabled = runSavedInstruction.Enabled = result.Enabled = false;
         UpdateResultActions();
         status.Text = scope.IsSelection ? "選択範囲を編集中…"
             : target == result ? "編集結果を編集中…" : "原文全体を編集中…";
@@ -853,7 +869,7 @@ internal sealed class TextItemView : UserControl
 
                 activeRequest = null;
                 cancel.Visible = false;
-                edit.Enabled = proofread.Enabled = markdown.Enabled = result.Enabled = true;
+                edit.Enabled = proofread.Enabled = markdown.Enabled = runSavedInstruction.Enabled = result.Enabled = true;
                 if (request.IsCancellationRequested)
                     status.Text = "AI編集を中止しました";
                 else if (edited is not null)
