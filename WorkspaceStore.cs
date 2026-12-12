@@ -1,0 +1,101 @@
+using System.Drawing.Imaging;
+using System.Text.Json;
+
+internal sealed record WorkspaceItem(
+    string Title, string? Source, string Instruction, string Result, bool HasResult, Guid? ImageId);
+
+internal sealed record WorkspaceSnapshot(int SelectedIndex, int NextItemNumber, List<WorkspaceItem> Items);
+
+internal sealed class WorkspaceStore : IDisposable
+{
+    internal const string SnapshotFileName = "workspace.json";
+
+    private readonly string directory;
+    private readonly string snapshotPath;
+    private readonly FileStream lease;
+
+    public WorkspaceStore(string directory)
+    {
+        this.directory = directory;
+        Directory.CreateDirectory(directory);
+        snapshotPath = Path.Combine(directory, SnapshotFileName);
+        // Prevent another ClipAI window from overwriting this session.
+        lease = File.Open(Path.Combine(directory, "workspace.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+    }
+
+    public WorkspaceSnapshot? Load()
+    {
+        if (!File.Exists(snapshotPath))
+            return null;
+
+        using var file = File.OpenRead(snapshotPath);
+        var snapshot = JsonSerializer.Deserialize<WorkspaceSnapshot>(file);
+        if (snapshot?.Items is null || snapshot.NextItemNumber < 1 ||
+            snapshot.Items.Any(item => item is null || item.Title is null ||
+                (item.ImageId is null && (item.Source is null || item.Instruction is null || item.Result is null))))
+            throw new InvalidDataException("Invalid workspace snapshot.");
+
+        return snapshot;
+    }
+
+    public Bitmap LoadImage(Guid id)
+    {
+        using var stream = File.OpenRead(ImagePath(id));
+        using var decoded = Image.FromStream(stream);
+        return new Bitmap(decoded);
+    }
+
+    public void SaveImage(Guid id, Image image)
+    {
+        var path = ImagePath(id);
+        if (!File.Exists(path))
+            WriteAtomic(path, file => image.Save(file, ImageFormat.Png));
+    }
+
+    public void Save(WorkspaceSnapshot snapshot)
+    {
+        WriteAtomic(snapshotPath, file => JsonSerializer.Serialize(file, snapshot));
+
+        var imageIds = snapshot.Items.Select(item => item.ImageId).OfType<Guid>().ToHashSet();
+        // Only collect image files once the new snapshot is committed.
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(directory, "*.png"))
+            {
+                if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(file), "N", out var id) && !imageIds.Contains(id))
+                    File.Delete(file);
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private string ImagePath(Guid id) => Path.Combine(directory, $"{id:N}.png");
+
+    private static void WriteAtomic(string destination, Action<FileStream> write)
+    {
+        var temporary = destination + ".tmp";
+        try
+        {
+            using (var file = File.Create(temporary))
+            {
+                write(file);
+                file.Flush(flushToDisk: true);
+            }
+
+            if (File.Exists(destination))
+                File.Replace(temporary, destination, destinationBackupFileName: null);
+            else
+                File.Move(temporary, destination);
+        }
+        finally
+        {
+            // A killed process can leave a temporary file. The next write replaces it.
+            try { File.Delete(temporary); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    public void Dispose() => lease.Dispose();
+}
