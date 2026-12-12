@@ -15,10 +15,12 @@ internal sealed class PreviewForm : Form
     private readonly TabControl tabs = new() { Dock = DockStyle.Fill };
     private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
     private readonly Button closeItem = new() { Text = "タブを閉じる", AutoSize = true, Enabled = false };
+    private readonly Func<string, string, CancellationToken, Task<string>>? editText;
     private int nextItemNumber = 1;
 
-    public PreviewForm()
+    public PreviewForm(Func<string, string, CancellationToken, Task<string>>? editText = null)
     {
+        this.editText = editText;
         Text = "ClipAI";
         Width = 960;
         Height = 600;
@@ -68,7 +70,7 @@ internal sealed class PreviewForm : Form
 
             if (clipboard?.GetData(DataFormats.UnicodeText, autoConvert: true) is string { Length: > 0 } text)
             {
-                AddItem("テキスト", new TextItemView(text));
+                AddItem("テキスト", new TextItemView(text, editText));
                 return;
             }
 
@@ -147,10 +149,12 @@ internal sealed class TextItemView : UserControl
     private readonly Label status = new() { AutoSize = true };
     private readonly CancellationTokenSource lifetime = new();
     private readonly TextEditHistory history = new();
+    private readonly Func<string, string, CancellationToken, Task<string>> editText;
     private bool restoringResult;
 
-    public TextItemView(string clipboardText)
+    public TextItemView(string clipboardText, Func<string, string, CancellationToken, Task<string>>? editText = null)
     {
+        this.editText = editText ?? PatchAgent.EditAsync;
         Dock = DockStyle.Fill;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 2 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -229,7 +233,7 @@ internal sealed class TextItemView : UserControl
         status.Text = scope.IsSelection ? "選択範囲を編集中…" : "原文全体を編集中…";
         try
         {
-            var edited = await PatchAgent.EditAsync(scope.Input, editInstruction, lifetime.Token);
+            var edited = await editText(scope.Input, editInstruction, lifetime.Token);
             if (IsDisposed || lifetime.IsCancellationRequested)
                 return;
             // PatchAgent returns the entire finished revision, so one request records one state.
