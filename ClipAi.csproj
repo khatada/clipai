@@ -9,5 +9,6 @@
   <ItemGroup>
     <Compile Remove="tests/**/*.cs" />
     <InternalsVisibleTo Include="ClipAi.GuiChecks" />
+    <PackageReference Include="Markdig" Version="1.6.0" />
   </ItemGroup>
 </Project>
