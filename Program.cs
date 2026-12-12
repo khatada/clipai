@@ -140,10 +140,14 @@ internal sealed class TextItemView : UserControl
     private readonly TextBox instruction = new() { PlaceholderText = "例：誤字脱字を直す" };
     private readonly Button edit = new() { Text = "AI編集", AutoSize = true };
     private readonly Button proofread = new() { Text = "誤字・脱字を修正", AutoSize = true };
+    private readonly Button undo = new() { Text = "元に戻す", AutoSize = true, Enabled = false };
+    private readonly Button redo = new() { Text = "やり直す", AutoSize = true, Enabled = false };
     private readonly Button compare = new() { Text = "差分を表示", AutoSize = true, Enabled = false };
     private readonly Button copy = new() { Text = "結果をコピー", AutoSize = true, Enabled = false };
     private readonly Label status = new() { AutoSize = true };
     private readonly CancellationTokenSource lifetime = new();
+    private readonly TextEditHistory history = new();
+    private bool restoringResult;
 
     public TextItemView(string clipboardText)
     {
@@ -172,7 +176,7 @@ internal sealed class TextItemView : UserControl
         layout.Controls.Add(result, 1, 2);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-        actions.Controls.AddRange([edit, proofread, compare, copy, status]);
+        actions.Controls.AddRange([edit, proofread, undo, redo, compare, copy, status]);
         layout.Controls.Add(actions, 0, 3);
         layout.SetColumnSpan(actions, 2);
         Controls.Add(layout);
@@ -186,7 +190,18 @@ internal sealed class TextItemView : UserControl
         edit.Click += async (_, _) => await RunEditAsync(instruction.Text);
         proofread.Click += async (_, _) => await RunEditAsync(ProofreadInstruction);
         compare.Click += (_, _) => ShowDiff();
-        result.TextChanged += (_, _) => UpdateDiffAvailability();
+        undo.Click += (_, _) => NavigateHistory(redoEdit: false);
+        redo.Click += (_, _) => NavigateHistory(redoEdit: true);
+        result.KeyDown += OnResultKeyDown;
+        result.TextChanged += (_, _) =>
+        {
+            if (restoringResult)
+                return;
+
+            history.Record(new TextEditState(result.Text, true));
+            result.ClearUndo();
+            UpdateResultActions();
+        };
         copy.Click += (_, _) => CopyResult();
     }
 
@@ -209,23 +224,23 @@ internal sealed class TextItemView : UserControl
             return;
         }
 
-        var hadResult = copy.Enabled;
-        edit.Enabled = proofread.Enabled = compare.Enabled = copy.Enabled = result.Enabled = false;
+        edit.Enabled = proofread.Enabled = result.Enabled = false;
+        UpdateResultActions();
         status.Text = scope.IsSelection ? "選択範囲を編集中…" : "原文全体を編集中…";
         try
         {
             var edited = await PatchAgent.EditAsync(scope.Input, editInstruction, lifetime.Token);
             if (IsDisposed || lifetime.IsCancellationRequested)
                 return;
-            result.Text = scope.ComposeResult(edited);
-            copy.Enabled = true;
+            // PatchAgent returns the entire finished revision, so one request records one state.
+            history.Record(new TextEditState(scope.ComposeResult(edited), true));
+            RestoreResult();
             status.Text = edited == scope.Input ? "変更なし"
                 : scope.IsSelection ? "選択範囲を編集しました" : "編集結果を確認してください";
         }
         catch (Exception ex) when (!lifetime.IsCancellationRequested)
         {
             status.Text = "編集に失敗しました";
-            copy.Enabled = hadResult;
             MessageBox.Show(this, ex.Message, "ClipAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         catch (Exception) when (lifetime.IsCancellationRequested) { }
@@ -234,14 +249,56 @@ internal sealed class TextItemView : UserControl
             if (!IsDisposed && !lifetime.IsCancellationRequested)
             {
                 edit.Enabled = proofread.Enabled = result.Enabled = true;
-                UpdateDiffAvailability();
+                UpdateResultActions();
             }
         }
     }
 
-    private void UpdateDiffAvailability()
+    private void UpdateResultActions()
     {
-        compare.Enabled = result.Enabled && (copy.Enabled || result.TextLength > 0);
+        undo.Enabled = result.Enabled && history.CanUndo;
+        redo.Enabled = result.Enabled && history.CanRedo;
+        compare.Enabled = copy.Enabled = result.Enabled && history.Current.HasResult;
+    }
+
+    private void OnResultKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!e.Control || e.Alt || e.KeyCode is not (Keys.Z or Keys.Y))
+            return;
+
+        e.SuppressKeyPress = true;
+        NavigateHistory(redoEdit: e.KeyCode == Keys.Y || e.Shift);
+    }
+
+    private void NavigateHistory(bool redoEdit)
+    {
+        if (!result.Enabled || !(redoEdit ? history.CanRedo : history.CanUndo))
+            return;
+
+        if (redoEdit)
+            history.Redo();
+        else
+            history.Undo();
+
+        RestoreResult();
+        UpdateResultActions();
+        status.Text = redoEdit ? "やり直しました" : "元に戻しました";
+    }
+
+    private void RestoreResult()
+    {
+        var caret = result.SelectionStart;
+        restoringResult = true;
+        try
+        {
+            result.Text = history.Current.Text;
+            result.Select(Math.Min(caret, result.TextLength), 0);
+            result.ClearUndo();
+        }
+        finally
+        {
+            restoringResult = false;
+        }
     }
 
     private void ShowDiff()

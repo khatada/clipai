@@ -9,5 +9,6 @@
     <Compile Include="../TextEditScope.cs" Link="TextEditScope.cs" />
     <Compile Include="../V4aPatch.cs" Link="V4aPatch.cs" />
     <Compile Include="../TextDiff.cs" Link="TextDiff.cs" />
+    <Compile Include="../TextEditHistory.cs" Link="TextEditHistory.cs" />
   </ItemGroup>
 </Project>
