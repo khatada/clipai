@@ -140,6 +140,7 @@ internal sealed class TextItemView : UserControl
     private readonly TextBox instruction = new() { PlaceholderText = "例：誤字脱字を直す" };
     private readonly Button edit = new() { Text = "AI編集", AutoSize = true };
     private readonly Button proofread = new() { Text = "誤字・脱字を修正", AutoSize = true };
+    private readonly Button compare = new() { Text = "差分を表示", AutoSize = true, Enabled = false };
     private readonly Button copy = new() { Text = "結果をコピー", AutoSize = true, Enabled = false };
     private readonly Label status = new() { AutoSize = true };
     private readonly CancellationTokenSource lifetime = new();
@@ -170,8 +171,8 @@ internal sealed class TextItemView : UserControl
         layout.Controls.Add(source, 0, 2);
         layout.Controls.Add(result, 1, 2);
 
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        actions.Controls.AddRange([edit, proofread, copy, status]);
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
+        actions.Controls.AddRange([edit, proofread, compare, copy, status]);
         layout.Controls.Add(actions, 0, 3);
         layout.SetColumnSpan(actions, 2);
         Controls.Add(layout);
@@ -184,6 +185,8 @@ internal sealed class TextItemView : UserControl
         };
         edit.Click += async (_, _) => await RunEditAsync(instruction.Text);
         proofread.Click += async (_, _) => await RunEditAsync(ProofreadInstruction);
+        compare.Click += (_, _) => ShowDiff();
+        result.TextChanged += (_, _) => UpdateDiffAvailability();
         copy.Click += (_, _) => CopyResult();
     }
 
@@ -207,7 +210,7 @@ internal sealed class TextItemView : UserControl
         }
 
         var hadResult = copy.Enabled;
-        edit.Enabled = proofread.Enabled = copy.Enabled = result.Enabled = false;
+        edit.Enabled = proofread.Enabled = compare.Enabled = copy.Enabled = result.Enabled = false;
         status.Text = scope.IsSelection ? "選択範囲を編集中…" : "原文全体を編集中…";
         try
         {
@@ -229,8 +232,83 @@ internal sealed class TextItemView : UserControl
         finally
         {
             if (!IsDisposed && !lifetime.IsCancellationRequested)
+            {
                 edit.Enabled = proofread.Enabled = result.Enabled = true;
+                UpdateDiffAvailability();
+            }
         }
+    }
+
+    private void UpdateDiffAvailability()
+    {
+        compare.Enabled = result.Enabled && (copy.Enabled || result.TextLength > 0);
+    }
+
+    private void ShowDiff()
+    {
+        var (lines, isCoarse) = TextDiff.Compare(source.Text, result.Text);
+        if (lines.All(line => line.Kind == DiffKind.Context))
+        {
+            MessageBox.Show(this, "変更はありません。", "差分", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        using var dialog = new Form
+        {
+            Text = "原文と編集結果の差分",
+            ClientSize = new Size(760, 460),
+            MinimumSize = new Size(420, 240),
+            StartPosition = FormStartPosition.CenterParent,
+            ShowInTaskbar = false
+        };
+        var summary = new Label
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            Padding = new Padding(8),
+            Text = isCoarse ? "+ 追加  /  − 削除（長い変更範囲はまとめて表示）" : "+ 追加  /  − 削除"
+        };
+        var text = new RichTextBox
+        {
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            WordWrap = false,
+            DetectUrls = false,
+            AccessibleName = "行単位の差分"
+        };
+
+        var display = new System.Text.StringBuilder();
+        var highlights = new List<(int Start, int Length, Color Color)>();
+        foreach (var line in lines)
+        {
+            var start = display.Length;
+            display.Append(line.Kind switch { DiffKind.Added => "+ ", DiffKind.Removed => "- ", _ => "  " });
+            display.Append(line.Text).Append('\n');
+            if (line.Kind != DiffKind.Context)
+            {
+                var color = line.Kind == DiffKind.Added ? Color.Honeydew : Color.MistyRose;
+                if (highlights.Count > 0 && highlights[^1].Color == color &&
+                    highlights[^1].Start + highlights[^1].Length == start)
+                    highlights[^1] = (highlights[^1].Start, display.Length - highlights[^1].Start, color);
+                else
+                    highlights.Add((start, display.Length - start, color));
+            }
+        }
+        text.Text = display.ToString();
+        foreach (var (start, length, color) in highlights)
+        {
+            text.Select(start, length);
+            text.SelectionBackColor = color;
+            text.SelectionColor = Color.Black;
+        }
+        text.Select(0, 0);
+
+        var close = new Button { Text = "閉じる", Dock = DockStyle.Bottom, DialogResult = DialogResult.Cancel };
+        dialog.Controls.Add(text);
+        dialog.Controls.Add(summary);
+        dialog.Controls.Add(close);
+        dialog.CancelButton = close;
+        dialog.ShowDialog(this);
     }
 
     private void CopyResult()
