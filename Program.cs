@@ -133,10 +133,13 @@ internal sealed class ImageItemView : UserControl
 
 internal sealed class TextItemView : UserControl
 {
+    private const string ProofreadInstruction = "誤字・脱字だけを修正してください。言い回し、書式、改行、意味は保ってください。修正が不要なら変更を加えないでください。";
+
     private readonly TextBox source = new() { Multiline = true, ReadOnly = true, HideSelection = false, AccessibleName = "原文" };
     private readonly TextBox result = new() { Multiline = true, AcceptsReturn = true, AcceptsTab = true };
     private readonly TextBox instruction = new() { PlaceholderText = "例：誤字脱字を直す" };
     private readonly Button edit = new() { Text = "AI編集", AutoSize = true };
+    private readonly Button proofread = new() { Text = "誤字・脱字を修正", AutoSize = true };
     private readonly Button copy = new() { Text = "結果をコピー", AutoSize = true, Enabled = false };
     private readonly Label status = new() { AutoSize = true };
     private readonly CancellationTokenSource lifetime = new();
@@ -168,7 +171,7 @@ internal sealed class TextItemView : UserControl
         layout.Controls.Add(result, 1, 2);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        actions.Controls.AddRange([edit, copy, status]);
+        actions.Controls.AddRange([edit, proofread, copy, status]);
         layout.Controls.Add(actions, 0, 3);
         layout.SetColumnSpan(actions, 2);
         Controls.Add(layout);
@@ -179,13 +182,14 @@ internal sealed class TextItemView : UserControl
             lifetime.Cancel();
             lifetime.Dispose();
         };
-        edit.Click += async (_, _) => await RunEditAsync();
+        edit.Click += async (_, _) => await RunEditAsync(instruction.Text);
+        proofread.Click += async (_, _) => await RunEditAsync(ProofreadInstruction);
         copy.Click += (_, _) => CopyResult();
     }
 
-    private async Task RunEditAsync()
+    private async Task RunEditAsync(string editInstruction)
     {
-        if (string.IsNullOrWhiteSpace(instruction.Text))
+        if (string.IsNullOrWhiteSpace(editInstruction))
         {
             status.Text = "編集指示を入力してください";
             return;
@@ -202,9 +206,8 @@ internal sealed class TextItemView : UserControl
             return;
         }
 
-        var editInstruction = instruction.Text;
         var hadResult = copy.Enabled;
-        edit.Enabled = copy.Enabled = result.Enabled = false;
+        edit.Enabled = proofread.Enabled = copy.Enabled = result.Enabled = false;
         status.Text = scope.IsSelection ? "選択範囲を編集中…" : "原文全体を編集中…";
         try
         {
@@ -226,7 +229,7 @@ internal sealed class TextItemView : UserControl
         finally
         {
             if (!IsDisposed && !lifetime.IsCancellationRequested)
-                edit.Enabled = result.Enabled = true;
+                edit.Enabled = proofread.Enabled = result.Enabled = true;
         }
     }
 
