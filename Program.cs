@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 internal static class Program
 {
@@ -6,7 +7,9 @@ internal static class Program
     private static void Main()
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new PreviewForm());
+        var workspaceDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClipAI", "Workspace");
+        Application.Run(new PreviewForm(workspaceDirectory: workspaceDirectory));
     }
 }
 
@@ -16,9 +19,15 @@ internal sealed class PreviewForm : Form
     private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
     private readonly Button closeItem = new() { Text = "タブを閉じる", AutoSize = true, Enabled = false };
     private readonly Func<string, string, CancellationToken, Task<string>>? editText;
+    private readonly Label saveStatus = new() { AutoSize = true, Visible = false, Margin = new Padding(8, 7, 0, 0) };
+    private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 350 };
+    private WorkspaceStore? workspace;
+    private bool workspaceReady;
+    private bool workspaceDirty;
     private int nextItemNumber = 1;
 
-    public PreviewForm(Func<string, string, CancellationToken, Task<string>>? editText = null)
+    public PreviewForm(Func<string, string, CancellationToken, Task<string>>? editText = null,
+        string? workspaceDirectory = null)
     {
         this.editText = editText;
         Text = "ClipAI";
@@ -29,11 +38,23 @@ internal sealed class PreviewForm : Form
 
         var addItem = new Button { Text = "クリップボードから追加", AutoSize = true };
         var tools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false };
-        tools.Controls.AddRange([addItem, closeItem, status]);
+        tools.Controls.AddRange([addItem, closeItem, saveStatus, status]);
         Controls.Add(tabs);
         Controls.Add(tools);
 
-        Shown += (_, _) => AddClipboardItem();
+        Shown += (_, _) =>
+        {
+            if (!RestoreWorkspace(workspaceDirectory))
+                AddClipboardItem();
+        };
+        tabs.SelectedIndexChanged += (_, _) => ScheduleWorkspaceSave();
+        saveTimer.Tick += (_, _) => SaveWorkspace();
+        FormClosing += (_, _) => SaveWorkspace();
+        Disposed += (_, _) =>
+        {
+            saveTimer.Dispose();
+            workspace?.Dispose();
+        };
         addItem.Click += (_, _) => AddClipboardItem();
         closeItem.Click += (_, _) =>
         {
@@ -45,6 +66,7 @@ internal sealed class PreviewForm : Form
             selected.Dispose();
             closeItem.Enabled = tabs.TabCount > 0;
             status.Text = tabs.TabCount == 0 ? "画像またはテキストをコピーして追加してください" : "";
+            ScheduleWorkspaceSave();
         };
     }
 
@@ -88,19 +110,119 @@ internal sealed class PreviewForm : Form
 
     private void AddItem(string label, Control view)
     {
-        var item = new TabPage($"{label} {nextItemNumber++}");
+        AttachItem($"{label} {nextItemNumber++}", view);
+        ScheduleWorkspaceSave();
+    }
+
+    private void AttachItem(string title, Control view)
+    {
+        if (view is TextItemView textView)
+            textView.WorkspaceChanged += ScheduleWorkspaceSave;
+        var item = new TabPage(title);
         item.Controls.Add(view);
         tabs.TabPages.Add(item);
         tabs.SelectedTab = item;
         closeItem.Enabled = true;
         status.Text = "";
     }
+
+    private bool RestoreWorkspace(string? directory)
+    {
+        if (directory is null)
+            return false;
+
+        var restored = new List<(string Title, Control View)>();
+        try
+        {
+            workspace = new WorkspaceStore(directory);
+            var snapshot = workspace.Load();
+            if (snapshot is not null)
+            {
+                foreach (var item in snapshot.Items)
+                {
+                    Control view = item.ImageId is { } id
+                        ? new ImageItemView(workspace.LoadImage(id), id)
+                        : new TextItemView(item.Source!, editText, item);
+                    restored.Add((item.Title, view));
+                }
+
+                nextItemNumber = snapshot.NextItemNumber;
+                foreach (var (title, view) in restored)
+                    AttachItem(title, view);
+
+                if (tabs.TabCount > 0)
+                    tabs.SelectedIndex = Math.Clamp(snapshot.SelectedIndex, 0, tabs.TabCount - 1);
+            }
+
+            workspaceReady = true;
+            return tabs.TabCount > 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or ExternalException)
+        {
+            foreach (var (_, view) in restored)
+                view.Dispose();
+            workspace?.Dispose();
+            workspace = null;
+            ShowSaveStatus("作業を復元できません。自動保存は停止中です。");
+            return false;
+        }
+    }
+
+    private void ScheduleWorkspaceSave()
+    {
+        if (!workspaceReady)
+            return;
+
+        workspaceDirty = true;
+        if (!saveTimer.Enabled)
+            saveTimer.Start();
+    }
+
+    private void SaveWorkspace()
+    {
+        saveTimer.Stop();
+        if (!workspaceDirty || workspace is null)
+            return;
+
+        try
+        {
+            var items = new List<WorkspaceItem>(tabs.TabCount);
+            foreach (TabPage tab in tabs.TabPages)
+            {
+                if (tab.Controls[0] is ImageItemView image)
+                {
+                    workspace.SaveImage(image.Id, image.Image);
+                    items.Add(new WorkspaceItem(tab.Text, null, "", "", false, image.Id));
+                }
+                else if (tab.Controls[0] is TextItemView text)
+                    items.Add(text.CaptureWorkspaceItem(tab.Text));
+            }
+            workspace.Save(new WorkspaceSnapshot(tabs.SelectedIndex, nextItemNumber, items));
+            workspaceDirty = false;
+            saveStatus.Visible = false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException or ArgumentException)
+        {
+            ShowSaveStatus("作業を自動保存できませんでした。");
+        }
+    }
+
+    private void ShowSaveStatus(string message)
+    {
+        saveStatus.Text = message;
+        saveStatus.Visible = true;
+    }
 }
 
 internal sealed class ImageItemView : UserControl
 {
-    public ImageItemView(Image image)
+    public Guid Id { get; }
+    public Image Image { get; }
+
+    public ImageItemView(Image image, Guid? id = null)
     {
+        Id = id ?? Guid.NewGuid();
+        Image = image;
         Dock = DockStyle.Fill;
         var preview = new PictureBox
         {
@@ -148,14 +270,23 @@ internal sealed class TextItemView : UserControl
     private readonly Button copy = new() { Text = "結果をコピー", AutoSize = true, Enabled = false };
     private readonly Label status = new() { AutoSize = true };
     private readonly CancellationTokenSource lifetime = new();
-    private readonly TextEditHistory history = new();
+    private readonly TextEditHistory history;
     private readonly Func<string, string, CancellationToken, Task<string>> editText;
     private bool restoringResult;
     private bool pendingManualEdit;
 
-    public TextItemView(string clipboardText, Func<string, string, CancellationToken, Task<string>>? editText = null)
+    public event Action? WorkspaceChanged;
+
+    public WorkspaceItem CaptureWorkspaceItem(string title) =>
+        new(title, source.Text, instruction.Text, result.Text, history.Current.HasResult || pendingManualEdit, null);
+
+    public TextItemView(string clipboardText, Func<string, string, CancellationToken, Task<string>>? editText = null,
+        WorkspaceItem? restored = null)
     {
         this.editText = editText ?? PatchAgent.EditAsync;
+        history = restored is null
+            ? new TextEditHistory()
+            : new TextEditHistory(new TextEditState(restored.Result, restored.HasResult));
         Dock = DockStyle.Fill;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 2 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -187,6 +318,12 @@ internal sealed class TextItemView : UserControl
         Controls.Add(layout);
 
         source.Text = clipboardText;
+        if (restored is not null)
+        {
+            instruction.Text = restored.Instruction;
+            result.Text = restored.Result;
+            UpdateResultActions();
+        }
         Disposed += (_, _) =>
         {
             lifetime.Cancel();
@@ -198,6 +335,7 @@ internal sealed class TextItemView : UserControl
         undo.Click += (_, _) => NavigateHistory(redoEdit: false);
         redo.Click += (_, _) => NavigateHistory(redoEdit: true);
         result.KeyDown += OnResultKeyDown;
+        instruction.TextChanged += (_, _) => WorkspaceChanged?.Invoke();
         result.TextChanged += (_, _) =>
         {
             if (restoringResult || pendingManualEdit)
@@ -206,6 +344,7 @@ internal sealed class TextItemView : UserControl
             // Replacing a selection can notify both deletion and insertion within one paste.
             pendingManualEdit = true;
             result.BeginInvoke((Action)RecordPendingManualEdit);
+            WorkspaceChanged?.Invoke();
         };
         copy.Click += (_, _) => CopyResult();
     }
@@ -241,6 +380,7 @@ internal sealed class TextItemView : UserControl
             // PatchAgent returns the entire finished revision, so one request records one state.
             history.Record(new TextEditState(scope.ComposeResult(edited), true));
             RestoreResult();
+            WorkspaceChanged?.Invoke();
             status.Text = edited == scope.Input ? "変更なし"
                 : scope.IsSelection ? "選択範囲を編集しました" : "編集結果を確認してください";
         }
@@ -300,6 +440,7 @@ internal sealed class TextItemView : UserControl
 
         RestoreResult();
         UpdateResultActions();
+        WorkspaceChanged?.Invoke();
         status.Text = redoEdit ? "やり直しました" : "元に戻しました";
     }
 
