@@ -473,6 +473,8 @@ internal sealed class ImageItemView : UserControl
             var token = lifetime.Token;
             ocr.Enabled = false;
             status.Text = "AIで文字を抽出中…";
+            string? extracted = null;
+            string message;
             try
             {
                 using var snapshot = new Bitmap(image);
@@ -481,33 +483,35 @@ internal sealed class ImageItemView : UserControl
                     using var stream = new MemoryStream();
                     snapshot.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
                     return stream.ToArray();
-                }, token);
+                }, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                var text = await readImageText(png, settings, token);
-                if (token.IsCancellationRequested || IsDisposed)
-                    return;
-                if (string.IsNullOrWhiteSpace(text))
-                    status.Text = "読み取れる文字がありませんでした";
-                else
-                {
-                    showText(text);
-                    status.Text = "抽出テキストを開きました";
-                }
+                var text = await readImageText(png, settings, token).ConfigureAwait(false);
+                extracted = string.IsNullOrWhiteSpace(text) ? null : text;
+                message = extracted is null ? "読み取れる文字がありませんでした" : "抽出テキストを開きました";
             }
-            catch (Exception) when (token.IsCancellationRequested) { }
+            catch (Exception) when (token.IsCancellationRequested) { return; }
             catch (HttpRequestException)
             {
-                status.Text = "設定済みのLLM APIに接続できませんでした。";
+                message = "設定済みのLLM APIに接続できませんでした。";
             }
             catch (Exception ex) when (ex is InvalidOperationException or ExternalException or JsonException or OperationCanceledException)
             {
-                status.Text = ex is OperationCanceledException ? "文字抽出がタイムアウトしました" : ex.Message;
+                message = ex is OperationCanceledException ? "文字抽出がタイムアウトしました" : ex.Message;
             }
-            finally
+
+            try
             {
-                if (!token.IsCancellationRequested && !IsDisposed)
+                await InvokeAsync(() =>
+                {
+                    if (token.IsCancellationRequested || IsDisposed)
+                        return;
+                    if (extracted is not null)
+                        showText(extracted);
+                    status.Text = message;
                     ocr.Enabled = true;
+                }, token);
             }
+            catch (Exception) when (token.IsCancellationRequested || IsDisposed) { }
         };
         Disposed += (_, _) =>
         {
