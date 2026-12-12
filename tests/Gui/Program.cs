@@ -128,6 +128,8 @@ internal static class Program
         Equal("手入力2", result.Text, "Original tab retains its history");
         Console.WriteLine("PASS: manual and AI undo/redo; independent tab histories");
         window.Close();
+        CheckLlmRouting();
+        Console.WriteLine("PASS: configured endpoint and OpenRouter patch tool round trip");
         CheckShortcutActivation();
         Console.WriteLine("PASS: shortcut installation, cold import and running-instance image import");
         CheckRecoveryAfterKill();
@@ -208,6 +210,46 @@ internal static class Program
         Equal(true, verified, "Markdown preview was inspected");
     }
 
+    private static void CheckLlmRouting()
+    {
+        using var client = new HttpClient(new PatchResponseHandler());
+        var settings = new LlmSettings(LlmProvider.OpenRouter, "https://example.invalid/api/v1/responses", "test/model", "test-key");
+        var edited = Task.Run(() => PatchAgent.EditAsync("原文", "編集", settings, CancellationToken.None, client))
+            .GetAwaiter().GetResult();
+        Equal("完了", edited, "Configured provider applied its V4A edit");
+    }
+
+    private sealed class PatchResponseHandler : HttpMessageHandler
+    {
+        private int calls;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Equal("https://example.invalid/api/v1/responses", request.RequestUri?.AbsoluteUri, "Configured API URL");
+            Equal("Bearer test-key", request.Headers.Authorization?.ToString(), "Configured API key");
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            Equal("test/model", body.RootElement.GetProperty("model").GetString(), "Configured model");
+            Equal("openrouter:apply_patch", body.RootElement.GetProperty("tools")[0].GetProperty("type").GetString(), "OpenRouter tool name");
+            var input = body.RootElement.GetProperty("input");
+            calls++;
+            if (calls == 2)
+            {
+                Equal(3, input.GetArrayLength(), "Stateless replay contains the original, patch call and tool output");
+                Equal("apply_patch_call_output", input[2].GetProperty("type").GetString(), "Patch result sent back");
+                Equal("completed", input[2].GetProperty("status").GetString(), "Patch applied successfully");
+            }
+
+            var response = calls == 1
+                ? """
+                    {"id":"first","status":"completed","output":[
+                      {"type":"apply_patch_call","call_id":"patch","operation":
+                        {"type":"update_file","path":"clipboard.txt","diff":"@@\n-原文\n+完了"}}]}
+                    """
+                : """{"id":"second","status":"completed","output":[]}""";
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(response) };
+        }
+    }
+
     private static void CheckShortcutActivation()
     {
         var directory = Directory.CreateTempSubdirectory("clipai-shortcut-");
@@ -230,7 +272,7 @@ internal static class Program
                 Equal("保存済み", cold.Items[0].Source, "Cold import preserves restored tabs");
                 Equal("ショートカットで追加", cold.Items[1].Source, "Cold import captures clipboard text");
                 Equal(1, cold.SelectedIndex, "Cold import selects the new tab");
-                Equal(true, AppearanceSettings.Load(Path.Combine(directory.FullName, AppearanceSettings.FileName))?.DarkMode ?? false,
+                Equal(true, AppSettings.Load(Path.Combine(directory.FullName, AppSettings.FileName))?.DarkMode ?? false,
                     "Legacy workspace appearance was migrated to INI");
 
                 using var image = new Bitmap(8, 6);
@@ -350,8 +392,14 @@ internal static class Program
         window.Shown += (_, _) =>
         {
             var tabs = Find<TabControl>(window);
-            EditSettings(window, dialog => Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = true,
-                accept: true);
+            EditSettings(window, dialog =>
+            {
+                Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = true;
+                Find<ComboBox>(dialog).SelectedIndex = (int)LlmProvider.OpenRouter;
+                Find<TextBox>(dialog, box => box.AccessibleName == "API URL").Text = "https://example.invalid/api/v1/responses";
+                Find<TextBox>(dialog, box => box.AccessibleName == "モデル").Text = "test/model";
+                Find<TextBox>(dialog, box => box.AccessibleName == "APIキー").Text = "gui-check-secret";
+            }, accept: true);
             var textTab = tabs.SelectedTab!;
             Find<TextBox>(textTab, box => !box.Multiline).Text = "復元する指示";
             PasteResult(Find<TextBox>(textTab, box => box.Multiline && !box.ReadOnly), "途中の結果");
@@ -388,8 +436,12 @@ internal static class Program
         Equal(2, tabs.TabCount, "Only saved tabs are restored");
         Equal(0, tabs.SelectedIndex, "Previously selected tab");
         Equal(true, window.DarkMode, "Restored dark mode preference");
-        var settings = AppearanceSettings.Load(Path.Combine(directory, AppearanceSettings.FileName));
+        var settings = AppSettings.Load(Path.Combine(directory, AppSettings.FileName));
         Equal(true, settings?.DarkMode ?? false, "Restored appearance came from the INI");
+        Equal(new LlmSettings(LlmProvider.OpenRouter, "https://example.invalid/api/v1/responses", "test/model", "gui-check-secret"),
+            settings?.Llm, "Provider, URL, model and DPAPI key survive restart");
+        var ini = File.ReadAllText(Path.Combine(directory, AppSettings.FileName));
+        Equal(false, ini.Contains("gui-check-secret", StringComparison.Ordinal), "The INI never contains the plaintext API key");
         var textTab = tabs.TabPages[0];
         Equal("復元する原文", Find<TextBox>(textTab, box => box.ReadOnly).Text, "Restored original");
         Equal("復元する指示", Find<TextBox>(textTab, box => !box.Multiline).Text, "Restored instruction");
