@@ -73,8 +73,9 @@ internal static class Program
 internal sealed class PreviewForm : Form
 {
     private readonly TabControl tabs = new() { Dock = DockStyle.Fill };
-    private readonly CheckBox darkMode = new() { Text = "ダークモード", AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
-    private readonly CheckBox transparentBackground = new() { Text = "背景透過", AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
+    private readonly string? settingsPath;
+    private AppearanceSettings appearance;
+    private bool migrateAppearance;
     private readonly FlowLayoutPanel tools = new() { Dock = DockStyle.Top, AutoSize = true };
     private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
     private readonly Button closeItem = new() { Text = "タブを閉じる", AutoSize = true, Enabled = false };
@@ -86,12 +87,13 @@ internal sealed class PreviewForm : Form
     private bool workspaceDirty;
     private int nextItemNumber = 1;
 
-    internal bool DarkMode => darkMode.Checked;
+    internal bool DarkMode => appearance.DarkMode;
 
     public PreviewForm(Func<string, string, CancellationToken, Task<string>>? editText = null,
         string? workspaceDirectory = null, bool importOnStartup = false)
     {
         this.editText = editText;
+        settingsPath = workspaceDirectory is null ? null : Path.Combine(workspaceDirectory, AppearanceSettings.FileName);
         Text = "ClipAI";
         Width = 960;
         Height = 600;
@@ -99,18 +101,16 @@ internal sealed class PreviewForm : Form
         StartPosition = FormStartPosition.CenterScreen;
 
         var addItem = new Button { Text = "クリップボードから追加", AutoSize = true };
-        var installShortcut = new Button { Text = "ショートカットを設定", AutoSize = true };
-        transparentBackground.Enabled = WindowAppearance.SupportsBackdrop;
-        tools.Controls.AddRange([addItem, closeItem, installShortcut, darkMode, transparentBackground, saveStatus, status]);
-        installShortcut.Click += (_, _) => InstallImportShortcut();
+        var settings = new Button { Text = "設定", AutoSize = true };
+        tools.Controls.AddRange([addItem, closeItem, settings, saveStatus, status]);
+        settings.Click += (_, _) => ShowSettings();
         tabs.DrawItem += DrawTab;
-        darkMode.CheckedChanged += (_, _) => ChangeAppearance();
-        transparentBackground.CheckedChanged += (_, _) => ChangeAppearance();
         Controls.Add(tabs);
         Controls.Add(tools);
 
         Shown += (_, _) =>
         {
+            LoadAppearance();
             if (!RestoreWorkspace(workspaceDirectory) || importOnStartup)
                 AddClipboardItem();
             ApplyAppearance();
@@ -138,10 +138,51 @@ internal sealed class PreviewForm : Form
         };
     }
 
-    private void ChangeAppearance()
+    private void LoadAppearance()
     {
-        ApplyAppearance();
-        ScheduleWorkspaceSave();
+        if (settingsPath is null)
+            return;
+
+        try
+        {
+            var saved = AppearanceSettings.Load(settingsPath);
+            migrateAppearance = saved is null;
+            appearance = saved ?? default;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowSaveStatus("表示設定を読み込めませんでした。");
+        }
+    }
+
+    private void ShowSettings()
+    {
+        using var dialog = new SettingsDialog(appearance, InstallImportShortcut);
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        if (TrySaveAppearance(dialog.SelectedSettings))
+        {
+            appearance = dialog.SelectedSettings;
+            ApplyAppearance();
+        }
+    }
+
+    private bool TrySaveAppearance(AppearanceSettings settings)
+    {
+        if (settingsPath is null)
+            return true;
+
+        try
+        {
+            settings.Save(settingsPath);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowSaveStatus("表示設定を保存できませんでした。");
+            return false;
+        }
     }
 
     private void ApplyAppearance()
@@ -155,7 +196,7 @@ internal sealed class PreviewForm : Form
             return;
 
         WindowAppearance.ApplyTitleBar(this, DarkMode);
-        var acrylic = WindowAppearance.ApplyBackdrop(this, transparentBackground.Checked);
+        var acrylic = WindowAppearance.ApplyBackdrop(this, appearance.TransparentBackground);
         Padding = acrylic ? new Padding(8) : Padding.Empty;
         if (acrylic)
         {
@@ -189,18 +230,18 @@ internal sealed class PreviewForm : Form
         AddClipboardItem();
     }
 
-    private void InstallImportShortcut()
+    private string InstallImportShortcut()
     {
         try
         {
             var executable = Environment.ProcessPath ?? throw new InvalidOperationException("ClipAIの実行ファイルが見つかりません。");
             ClipboardActivation.InstallShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Programs), executable);
-            status.Text = $"{ClipboardActivation.ShortcutKeys} をスタートメニューに登録しました";
+            return $"{ClipboardActivation.ShortcutKeys} をスタートメニューに登録しました";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or
                                    InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
         {
-            status.Text = "ショートカットを設定できませんでした";
+            return "ショートカットを設定できませんでした";
         }
     }
 
@@ -285,8 +326,11 @@ internal sealed class PreviewForm : Form
                     restored.Add((item.Title, view));
                 }
 
-                darkMode.Checked = snapshot.DarkMode;
-                transparentBackground.Checked = WindowAppearance.SupportsBackdrop && snapshot.TransparentBackground;
+                if (migrateAppearance)
+                {
+                    appearance = new AppearanceSettings(snapshot.DarkMode, snapshot.TransparentBackground);
+                    TrySaveAppearance(appearance);
+                }
                 nextItemNumber = snapshot.NextItemNumber;
                 foreach (var (title, view) in restored)
                     AttachItem(title, view);
@@ -338,8 +382,7 @@ internal sealed class PreviewForm : Form
                 else if (tab.Controls[0] is TextItemView text)
                     items.Add(text.CaptureWorkspaceItem(tab.Text));
             }
-            workspace.Save(new WorkspaceSnapshot(tabs.SelectedIndex, nextItemNumber, items,
-                DarkMode, transparentBackground.Checked));
+            workspace.Save(new WorkspaceSnapshot(tabs.SelectedIndex, nextItemNumber, items));
             workspaceDirty = false;
             saveStatus.Visible = false;
         }
