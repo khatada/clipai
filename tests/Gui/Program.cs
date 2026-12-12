@@ -152,6 +152,8 @@ internal static class Program
         Console.WriteLine("PASS: shortcut installation, cold import and running-instance image import");
         CheckBackgroundWorkspaceSave();
         Console.WriteLine("PASS: large image auto-save keeps the UI usable and flushes later edits");
+        CheckUnopenedImageSurvivesAutosave();
+        Console.WriteLine("PASS: saving a text edit preserves an unopened image tab");
         CheckRecoveryAfterKill();
         Console.WriteLine("PASS: text, draft, image and active tab restored after forced process termination");
     }
@@ -527,6 +529,49 @@ internal static class Program
         }
     }
 
+    private static void CheckUnopenedImageSurvivesAutosave()
+    {
+        var directory = Directory.CreateTempSubdirectory("clipai-lazy-image-");
+        try
+        {
+            var imageId = Guid.NewGuid();
+            using (var seeded = new WorkspaceStore(directory.FullName))
+            using (var screenshot = new Bitmap(3840, 2160))
+            {
+                screenshot.SetPixel(3, 4, Color.DarkOrange);
+                seeded.SaveImage(imageId, screenshot);
+                seeded.Save(new WorkspaceSnapshot(0, 3,
+                [
+                    new WorkspaceItem("テキスト 1", "原文", "", "", false, null),
+                    new WorkspaceItem("画像 2", null, "", "", false, imageId)
+                ]));
+            }
+
+            using (var window = new PreviewForm(workspaceDirectory: directory.FullName))
+            {
+                window.Show();
+                Application.DoEvents();
+                var tabs = Find<TabControl>(window);
+                Equal(2, tabs.TabCount, "Original tab order restored");
+                Equal(0, tabs.TabPages[1].Controls.Count, "Inactive 4K image has no preview allocated");
+                PasteResult(Find<TextBox>(tabs.TabPages[0], box => box.Multiline && !box.ReadOnly), "新しい下書き");
+                window.Close();
+            }
+
+            using var reopened = new WorkspaceStore(directory.FullName);
+            var snapshot = reopened.Load() ?? throw new InvalidOperationException("Workspace was not saved.");
+            Equal("新しい下書き", snapshot.Items[0].Result, "Text changes are saved");
+            Equal<Guid?>(imageId, snapshot.Items[1].ImageId, "Unopened image ID stays in the snapshot");
+            using var image = reopened.LoadImage(imageId);
+            Equal(new Size(3840, 2160), image.Size, "Image dimensions preserved");
+            Equal(Color.DarkOrange.ToArgb(), image.GetPixel(3, 4).ToArgb(), "Unopened image data preserved");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     private static void CheckRecoveryAfterKill()
     {
         var directory = Directory.CreateTempSubdirectory("clipai-recovery-");
@@ -649,8 +694,10 @@ internal static class Program
         Equal(true, Find<Button>(textTab, button => button.Text == "結果をコピー").Enabled, "Restored result is usable");
         Equal("再起動時のクリップボード", Clipboard.GetText(), "Restore does not overwrite clipboard");
 
-        tabs.SelectedIndex = 1;
         var imageTab = tabs.TabPages[1];
+        Equal(0, imageTab.Controls.Count, "Inactive image is not decoded at startup");
+        tabs.SelectedIndex = 1;
+        WaitForUi(() => Descendants(imageTab).OfType<PictureBox>().Any(box => box.Image is not null));
         Equal(new Size(11, 7), Find<PictureBox>(imageTab).Image?.Size ?? Size.Empty, "Restored image dimensions");
         Click(imageTab, "画像をコピー");
         using var restoredImage = Clipboard.GetImage() ?? throw new InvalidOperationException("No restored image was copied.");
