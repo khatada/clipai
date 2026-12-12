@@ -81,6 +81,7 @@ internal sealed class PreviewForm : Form
     private bool migrateAppearance;
     private readonly FlowLayoutPanel tools = new() { Dock = DockStyle.Top, AutoSize = true };
     private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
+    private FlowLayoutPanel? activeActions;
     private readonly Func<string, string, CancellationToken, Task<string>> editText;
     private readonly Func<byte[], LlmSettings, CancellationToken, Task<string>> readImageText;
     private readonly Label saveStatus = new() { AutoSize = true, Visible = false, Margin = new Padding(8, 7, 0, 0) };
@@ -132,6 +133,7 @@ internal sealed class PreviewForm : Form
         };
         tabs.SelectedIndexChanged += async (_, _) =>
         {
+            RefreshToolbar();
             ScheduleWorkspaceSave();
             await LoadSelectedImageAsync();
         };
@@ -162,9 +164,41 @@ internal sealed class PreviewForm : Form
     {
         var tab = tabs.TabPages[index];
         tabs.TabPages.RemoveAt(index);
+        RefreshToolbar();
         tab.Dispose();
         status.Text = tabs.TabCount == 0 ? "画像またはテキストをコピーして追加してください" : "";
         ScheduleWorkspaceSave();
+    }
+
+    private void RefreshToolbar()
+    {
+        var page = tabs.SelectedTab;
+        var next = page is not null && page.Controls.Count > 0 ? page.Controls[0] switch
+        {
+            TextItemView text => text.ActionBar,
+            ImageItemView image => image.ActionBar,
+            _ => null
+        } : null;
+        if (next == activeActions)
+            return;
+
+        tools.SuspendLayout();
+        try
+        {
+            if (activeActions is not null)
+                tools.Controls.Remove(activeActions);
+            activeActions = next;
+            if (next is not null)
+            {
+                WindowAppearance.ApplyPalette(next, DarkMode);
+                tools.Controls.Add(next);
+                tools.Controls.SetChildIndex(next, 2);
+            }
+        }
+        finally
+        {
+            tools.ResumeLayout();
+        }
     }
 
     private void LoadAppearance()
@@ -359,6 +393,7 @@ internal sealed class PreviewForm : Form
         tabs.TabPages.Add(item);
         if (select)
             tabs.SelectedTab = item;
+        RefreshToolbar();
         status.Text = "";
     }
 
@@ -448,6 +483,7 @@ internal sealed class PreviewForm : Form
                         if (DarkMode)
                             WindowAppearance.ApplyPalette(view, dark: true);
                         tab.Controls.Add(view);
+                        RefreshToolbar();
                     }
                 }
 
@@ -590,6 +626,10 @@ internal sealed class ImageItemView : UserControl
 {
     public Guid Id { get; }
     public Image Image { get; }
+    internal FlowLayoutPanel ActionBar { get; } = new()
+    {
+        AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(8, 0, 0, 0)
+    };
 
     private readonly CancellationTokenSource lifetime = new();
 
@@ -608,8 +648,7 @@ internal sealed class ImageItemView : UserControl
         };
         var copy = new IconButton("\uE8C8", "画像をコピー");
         var dimensions = $"{image.Width} × {image.Height} px";
-        var status = new Label { Text = dimensions, AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = false };
+        var status = new Label { Text = dimensions, Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(8, 3, 0, 3) };
         var ocr = new IconButton("\uE8A1", "AIで文字抽出");
         var cancel = new IconButton("\uE71A", "処理を中止") { Visible = false };
         CancellationTokenSource? activeRequest = null;
@@ -619,9 +658,9 @@ internal sealed class ImageItemView : UserControl
             status.Text = "中止しています…";
             activeRequest?.Cancel();
         };
-        actions.Controls.AddRange([copy, ocr, cancel, status]);
+        ActionBar.Controls.AddRange([copy, ocr, cancel]);
         Controls.Add(preview);
-        Controls.Add(actions);
+        Controls.Add(status);
 
         copy.Click += (_, _) =>
         {
@@ -714,6 +753,7 @@ internal sealed class ImageItemView : UserControl
         {
             lifetime.Cancel();
             lifetime.Dispose();
+            ActionBar.Dispose();
             image.Dispose();
         };
     }
@@ -754,6 +794,10 @@ internal sealed class TextItemView : UserControl
     private bool pendingManualEdit;
 
     public event Action? WorkspaceChanged;
+    internal FlowLayoutPanel ActionBar { get; } = new()
+    {
+        AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(8, 0, 0, 0)
+    };
 
     public WorkspaceItem CaptureWorkspaceItem(string title) =>
         new(title, original, instruction.Text, result.Text, true, null, aiVersions);
@@ -786,12 +830,11 @@ internal sealed class TextItemView : UserControl
         instruction.Text = restored?.Instruction ?? "";
         layout.Controls.Add(instruction, 0, 1);
 
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         copy.Margin = new Padding(12, 2, 2, 2);
         undo.Margin = new Padding(12, 2, 2, 2);
-        actions.Controls.AddRange([edit, proofread, markdown, runSavedInstruction, cancel, undo, redo,
-            versions, compare, markdownPreview, copy, status]);
-        layout.Controls.Add(actions, 0, 2);
+        ActionBar.Controls.AddRange([edit, proofread, markdown, runSavedInstruction, cancel, undo, redo,
+            versions, compare, markdownPreview, copy]);
+        layout.Controls.Add(status, 0, 2);
         Controls.Add(layout);
         versions.Click += (_, _) => ShowVersions();
         UpdateResultActions();
@@ -801,6 +844,7 @@ internal sealed class TextItemView : UserControl
             lifetime.Cancel();
             lifetime.Dispose();
             versionMenu?.Dispose();
+            ActionBar.Dispose();
         };
         edit.Click += async (_, _) => await RunEditAsync(instruction.Text);
         edit.SetDescription("AI編集 (Ctrl+Enter)");
