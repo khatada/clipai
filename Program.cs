@@ -151,6 +151,7 @@ internal sealed class TextItemView : UserControl
     private readonly TextEditHistory history = new();
     private readonly Func<string, string, CancellationToken, Task<string>> editText;
     private bool restoringResult;
+    private bool pendingManualEdit;
 
     public TextItemView(string clipboardText, Func<string, string, CancellationToken, Task<string>>? editText = null)
     {
@@ -199,12 +200,12 @@ internal sealed class TextItemView : UserControl
         result.KeyDown += OnResultKeyDown;
         result.TextChanged += (_, _) =>
         {
-            if (restoringResult)
+            if (restoringResult || pendingManualEdit)
                 return;
 
-            history.Record(new TextEditState(result.Text, true));
-            result.ClearUndo();
-            UpdateResultActions();
+            // Replacing a selection can notify both deletion and insertion within one paste.
+            pendingManualEdit = true;
+            result.BeginInvoke((Action)RecordPendingManualEdit);
         };
         copy.Click += (_, _) => CopyResult();
     }
@@ -228,6 +229,7 @@ internal sealed class TextItemView : UserControl
             return;
         }
 
+        RecordPendingManualEdit();
         edit.Enabled = proofread.Enabled = result.Enabled = false;
         UpdateResultActions();
         status.Text = scope.IsSelection ? "選択範囲を編集中…" : "原文全体を編集中…";
@@ -258,6 +260,17 @@ internal sealed class TextItemView : UserControl
         }
     }
 
+    private void RecordPendingManualEdit()
+    {
+        if (!pendingManualEdit || IsDisposed)
+            return;
+
+        pendingManualEdit = false;
+        history.Record(new TextEditState(result.Text, true));
+        result.ClearUndo();
+        UpdateResultActions();
+    }
+
     private void UpdateResultActions()
     {
         undo.Enabled = result.Enabled && history.CanUndo;
@@ -276,6 +289,7 @@ internal sealed class TextItemView : UserControl
 
     private void NavigateHistory(bool redoEdit)
     {
+        RecordPendingManualEdit();
         if (!result.Enabled || !(redoEdit ? history.CanRedo : history.CanUndo))
             return;
 
