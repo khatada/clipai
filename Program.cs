@@ -401,12 +401,16 @@ internal sealed class TextItemView : UserControl
 {
     private const string ProofreadInstruction = "誤字・脱字だけを修正してください。言い回し、書式、改行、意味は保ってください。修正が不要なら変更を加えないでください。";
 
+    private const string MarkdownInstruction = "内容と言語を保ったままMarkdownに整形してください。必要に応じて見出し、箇条書き、引用、コードブロック、表を使ってください。事実を追加せず、変換結果を外側のコードフェンスで囲まないでください。";
+
     private readonly TextBox source = new() { Multiline = true, ReadOnly = true, HideSelection = false, AccessibleName = "原文" };
     private readonly TextBox result = new() { Multiline = true, AcceptsReturn = true, AcceptsTab = true, HideSelection = false };
     private readonly TextBox instruction = new() { PlaceholderText = "例：誤字脱字を直す" };
     private readonly CheckBox useResult = new() { Text = "編集結果を対象にする", AutoSize = true, Enabled = false };
     private readonly Button edit = new() { Text = "AI編集", AutoSize = true };
     private readonly Button proofread = new() { Text = "誤字・脱字を修正", AutoSize = true };
+    private readonly Button markdown = new() { Text = "Markdown化", AutoSize = true };
+    private readonly Button markdownPreview = new() { Text = "Markdownプレビュー", AutoSize = true };
     private readonly Button undo = new() { Text = "元に戻す", AutoSize = true, Enabled = false };
     private readonly Button redo = new() { Text = "やり直す", AutoSize = true, Enabled = false };
     private readonly Button compare = new() { Text = "差分を表示", AutoSize = true, Enabled = false };
@@ -457,7 +461,7 @@ internal sealed class TextItemView : UserControl
         layout.Controls.Add(result, 1, 2);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-        actions.Controls.AddRange([edit, proofread, undo, redo, compare, copy, status]);
+        actions.Controls.AddRange([edit, proofread, markdown, undo, redo, compare, markdownPreview, copy, status]);
         layout.Controls.Add(actions, 0, 3);
         layout.SetColumnSpan(actions, 2);
         Controls.Add(layout);
@@ -476,6 +480,8 @@ internal sealed class TextItemView : UserControl
         };
         edit.Click += async (_, _) => await RunEditAsync(instruction.Text);
         proofread.Click += async (_, _) => await RunEditAsync(ProofreadInstruction);
+        markdown.Click += async (_, _) => await RunEditAsync(MarkdownInstruction);
+        markdownPreview.Click += (_, _) => ShowMarkdown();
         compare.Click += (_, _) => ShowDiff();
         undo.Click += (_, _) => NavigateHistory(redoEdit: false);
         redo.Click += (_, _) => NavigateHistory(redoEdit: true);
@@ -515,7 +521,7 @@ internal sealed class TextItemView : UserControl
             return;
         }
 
-        edit.Enabled = proofread.Enabled = result.Enabled = false;
+        edit.Enabled = proofread.Enabled = markdown.Enabled = result.Enabled = false;
         UpdateResultActions();
         status.Text = scope.IsSelection ? "選択範囲を編集中…"
             : target == result ? "編集結果を編集中…" : "原文全体を編集中…";
@@ -541,7 +547,7 @@ internal sealed class TextItemView : UserControl
         {
             if (!IsDisposed && !lifetime.IsCancellationRequested)
             {
-                edit.Enabled = proofread.Enabled = result.Enabled = true;
+                edit.Enabled = proofread.Enabled = markdown.Enabled = result.Enabled = true;
                 UpdateResultActions();
             }
         }
@@ -607,6 +613,14 @@ internal sealed class TextItemView : UserControl
         {
             restoringResult = false;
         }
+    }
+
+    private void ShowMarkdown()
+    {
+        RecordPendingManualEdit();
+        var content = history.Current.HasResult ? result.Text : source.Text;
+        using var preview = new MarkdownPreview(content, FindForm() is PreviewForm { DarkMode: true });
+        preview.ShowDialog(this);
     }
 
     private void ShowDiff()
