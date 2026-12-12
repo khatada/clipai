@@ -4,12 +4,65 @@ using System.Text.Json;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        var workspaceDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClipAI", "Workspace");
-        Application.Run(new PreviewForm(workspaceDirectory: workspaceDirectory));
+        var instance = ClipboardActivation.InstanceName();
+        using var mutex = new Mutex(false, @"Local\" + instance);
+        if (!TryAcquire(mutex))
+        {
+            try
+            {
+                ClipboardActivation.ForwardImport(instance);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException)
+            {
+                // The first window may have closed while this launch was connecting.
+                if (!TryAcquire(mutex))
+                {
+                    MessageBox.Show("起動済みのClipAIへ取り込みを送信できませんでした。", "ClipAI",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+        }
+
+        try
+        {
+            var workspaceDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClipAI", "Workspace");
+            using var window = new PreviewForm(workspaceDirectory: workspaceDirectory,
+                importOnStartup: args.Contains(ClipboardActivation.ImportArgument, StringComparer.Ordinal));
+            using var stop = new CancellationTokenSource();
+            var listener = Task.CompletedTask;
+            window.Shown += (_, _) => listener = ClipboardActivation.ListenAsync(instance, () =>
+            {
+                try
+                {
+                    if (window.IsHandleCreated && !window.IsDisposed)
+                        window.BeginInvoke((Action)window.ActivateAndImport);
+                }
+                catch (InvalidOperationException) when (window.Disposing || window.IsDisposed || !window.IsHandleCreated) { }
+            }, stop.Token);
+
+            try { Application.Run(window); }
+            finally
+            {
+                stop.Cancel();
+                listener.GetAwaiter().GetResult();
+            }
+        }
+        finally
+        {
+            mutex.ReleaseMutex();
+        }
+    }
+
+    private static bool TryAcquire(Mutex mutex)
+    {
+        try { return mutex.WaitOne(0); }
+        catch (AbandonedMutexException) { return true; }
     }
 }
 
@@ -32,7 +85,7 @@ internal sealed class PreviewForm : Form
     internal bool DarkMode => darkMode.Checked;
 
     public PreviewForm(Func<string, string, CancellationToken, Task<string>>? editText = null,
-        string? workspaceDirectory = null)
+        string? workspaceDirectory = null, bool importOnStartup = false)
     {
         this.editText = editText;
         Text = "ClipAI";
@@ -42,8 +95,10 @@ internal sealed class PreviewForm : Form
         StartPosition = FormStartPosition.CenterScreen;
 
         var addItem = new Button { Text = "クリップボードから追加", AutoSize = true };
+        var installShortcut = new Button { Text = "ショートカットを設定", AutoSize = true };
         transparentBackground.Enabled = WindowAppearance.SupportsBackdrop;
-        tools.Controls.AddRange([addItem, closeItem, darkMode, transparentBackground, saveStatus, status]);
+        tools.Controls.AddRange([addItem, closeItem, installShortcut, darkMode, transparentBackground, saveStatus, status]);
+        installShortcut.Click += (_, _) => InstallImportShortcut();
         tabs.DrawItem += DrawTab;
         darkMode.CheckedChanged += (_, _) => ChangeAppearance();
         transparentBackground.CheckedChanged += (_, _) => ChangeAppearance();
@@ -52,7 +107,7 @@ internal sealed class PreviewForm : Form
 
         Shown += (_, _) =>
         {
-            if (!RestoreWorkspace(workspaceDirectory))
+            if (!RestoreWorkspace(workspaceDirectory) || importOnStartup)
                 AddClipboardItem();
             ApplyAppearance();
         };
@@ -120,6 +175,29 @@ internal sealed class PreviewForm : Form
             tabs.ForeColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         if ((e.State & DrawItemState.Focus) != 0)
             e.DrawFocusRectangle();
+    }
+
+    internal void ActivateAndImport()
+    {
+        if (WindowState == FormWindowState.Minimized)
+            WindowState = FormWindowState.Normal;
+        Activate();
+        AddClipboardItem();
+    }
+
+    private void InstallImportShortcut()
+    {
+        try
+        {
+            var executable = Environment.ProcessPath ?? throw new InvalidOperationException("ClipAIの実行ファイルが見つかりません。");
+            ClipboardActivation.InstallShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Programs), executable);
+            status.Text = $"{ClipboardActivation.ShortcutKeys} をスタートメニューに登録しました";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or
+                                   InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            status.Text = "ショートカットを設定できませんでした";
+        }
     }
 
     private void AddClipboardItem()
