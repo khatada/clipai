@@ -38,6 +38,22 @@ internal static class Program
         var tabs = Find<TabControl>(window);
         Equal(1, tabs.TabCount, "Initial text tab");
         var firstTextTab = tabs.SelectedTab!;
+        var appearance = Find<CheckBox>(window, box => box.Text == "ダークモード");
+        var editor = Find<TextBox>(firstTextTab, box => box.Multiline && !box.ReadOnly);
+        var lightBackground = editor.BackColor;
+        appearance.Checked = true;
+        Equal(TabDrawMode.OwnerDrawFixed, tabs.DrawMode, "Dark tab headers");
+        Equal(true, editor.BackColor.GetBrightness() < lightBackground.GetBrightness(), "Dark editor background");
+        var transparency = Find<CheckBox>(window, box => box.Text == "背景透過");
+        if (transparency.Enabled)
+        {
+            transparency.Checked = true;
+            Equal(1.0, window.Opacity, "Foreground controls remain opaque");
+            transparency.Checked = false;
+        }
+        appearance.Checked = false;
+        Equal(lightBackground, editor.BackColor, "Light palette restored");
+        Console.WriteLine("PASS: appearance switches and opaque controls");
         CheckImageRoundTrip(window, tabs);
         Console.WriteLine("PASS: image import, preview and clipboard round trip");
 
@@ -137,6 +153,7 @@ internal static class Program
         window.Shown += (_, _) =>
         {
             var tabs = Find<TabControl>(window);
+            Find<CheckBox>(window, box => box.Text == "ダークモード").Checked = true;
             var textTab = tabs.SelectedTab!;
             Find<TextBox>(textTab, box => !box.Multiline).Text = "復元する指示";
             PasteResult(Find<TextBox>(textTab, box => box.Multiline && !box.ReadOnly), "途中の結果");
@@ -172,6 +189,7 @@ internal static class Program
         var tabs = Find<TabControl>(window);
         Equal(2, tabs.TabCount, "Only saved tabs are restored");
         Equal(0, tabs.SelectedIndex, "Previously selected tab");
+        Equal(true, Find<CheckBox>(window, box => box.Text == "ダークモード").Checked, "Restored dark mode preference");
         var textTab = tabs.TabPages[0];
         Equal("復元する原文", Find<TextBox>(textTab, box => box.ReadOnly).Text, "Restored original");
         Equal("復元する指示", Find<TextBox>(textTab, box => !box.Multiline).Text, "Restored instruction");
