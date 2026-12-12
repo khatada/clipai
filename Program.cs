@@ -42,35 +42,92 @@ internal sealed class PreviewForm : Form
             tabs.TabPages.Remove(selected);
             selected.Dispose();
             closeItem.Enabled = tabs.TabCount > 0;
-            status.Text = tabs.TabCount == 0 ? "テキストをコピーして追加してください" : "";
+            status.Text = tabs.TabCount == 0 ? "画像またはテキストをコピーして追加してください" : "";
         };
     }
 
     private void AddClipboardItem()
     {
-        string clipboardText;
         try
         {
-            clipboardText = Clipboard.GetText(TextDataFormat.UnicodeText);
+            var clipboard = Clipboard.GetDataObject();
+            if (clipboard?.GetData(DataFormats.Bitmap, autoConvert: true) is Image bitmap)
+            {
+                AddItem("画像", new ImageItemView(bitmap));
+                return;
+            }
+
+            // Some screenshot tools publish PNG without a Windows bitmap format.
+            if (clipboard?.GetData("PNG", autoConvert: false) is Stream png)
+            {
+                using (png)
+                using (var decoded = Image.FromStream(png))
+                    AddItem("画像", new ImageItemView(new Bitmap(decoded)));
+                return;
+            }
+
+            if (clipboard?.GetData(DataFormats.UnicodeText, autoConvert: true) is string { Length: > 0 } text)
+            {
+                AddItem("テキスト", new TextItemView(text));
+                return;
+            }
+
+            status.Text = "クリップボードに画像やテキストがありません";
         }
         catch (ExternalException)
         {
             status.Text = "クリップボードを読み込めませんでした";
-            return;
         }
-
-        if (clipboardText.Length == 0)
+        catch (ArgumentException)
         {
-            status.Text = "クリップボードにテキストがありません";
-            return;
+            status.Text = "クリップボードの画像を読み込めませんでした";
         }
+    }
 
-        var item = new TabPage($"テキスト {nextItemNumber++}");
-        item.Controls.Add(new TextItemView(clipboardText));
+    private void AddItem(string label, Control view)
+    {
+        var item = new TabPage($"{label} {nextItemNumber++}");
+        item.Controls.Add(view);
         tabs.TabPages.Add(item);
         tabs.SelectedTab = item;
         closeItem.Enabled = true;
         status.Text = "";
+    }
+}
+
+internal sealed class ImageItemView : UserControl
+{
+    public ImageItemView(Image image)
+    {
+        Dock = DockStyle.Fill;
+        var preview = new PictureBox
+        {
+            Dock = DockStyle.Fill,
+            Image = image,
+            SizeMode = PictureBoxSizeMode.Zoom,
+            AccessibleName = "クリップボードの画像"
+        };
+        var copy = new Button { Text = "画像をコピー", AutoSize = true };
+        var dimensions = $"{image.Width} × {image.Height} px";
+        var status = new Label { Text = dimensions, AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = false };
+        actions.Controls.AddRange([copy, status]);
+        Controls.Add(preview);
+        Controls.Add(actions);
+
+        copy.Click += (_, _) =>
+        {
+            try
+            {
+                Clipboard.SetImage(image);
+                status.Text = "画像をコピーしました";
+            }
+            catch (ExternalException)
+            {
+                status.Text = "クリップボードにコピーできませんでした";
+            }
+        };
+        Disposed += (_, _) => image.Dispose();
     }
 }
 
