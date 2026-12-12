@@ -320,8 +320,9 @@ internal sealed class TextItemView : UserControl
     private const string ProofreadInstruction = "誤字・脱字だけを修正してください。言い回し、書式、改行、意味は保ってください。修正が不要なら変更を加えないでください。";
 
     private readonly TextBox source = new() { Multiline = true, ReadOnly = true, HideSelection = false, AccessibleName = "原文" };
-    private readonly TextBox result = new() { Multiline = true, AcceptsReturn = true, AcceptsTab = true };
+    private readonly TextBox result = new() { Multiline = true, AcceptsReturn = true, AcceptsTab = true, HideSelection = false };
     private readonly TextBox instruction = new() { PlaceholderText = "例：誤字脱字を直す" };
+    private readonly CheckBox useResult = new() { Text = "編集結果を対象にする", AutoSize = true, Enabled = false };
     private readonly Button edit = new() { Text = "AI編集", AutoSize = true };
     private readonly Button proofread = new() { Text = "誤字・脱字を修正", AutoSize = true };
     private readonly Button undo = new() { Text = "元に戻す", AutoSize = true, Enabled = false };
@@ -360,7 +361,9 @@ internal sealed class TextItemView : UserControl
         layout.Controls.Add(instruction, 0, 0);
         layout.SetColumnSpan(instruction, 2);
         layout.Controls.Add(new Label { Text = "原文（選択するとその範囲だけ編集）", AutoSize = true }, 0, 1);
-        layout.Controls.Add(new Label { Text = "編集後（編集可）", AutoSize = true }, 1, 1);
+        var resultHeader = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+        resultHeader.Controls.AddRange([new Label { Text = "編集後（編集可）", AutoSize = true }, useResult]);
+        layout.Controls.Add(resultHeader, 1, 1);
 
         foreach (var box in new[] { source, result })
         {
@@ -417,10 +420,12 @@ internal sealed class TextItemView : UserControl
             return;
         }
 
+        RecordPendingManualEdit();
+        var target = useResult.Checked && history.Current.HasResult ? result : source;
         TextEditScope scope;
         try
         {
-            scope = TextEditScope.Capture(source.Text, source.SelectionStart, source.SelectionLength, source.SelectedText);
+            scope = TextEditScope.Capture(target.Text, target.SelectionStart, target.SelectionLength, target.SelectedText);
         }
         catch (ArgumentException ex)
         {
@@ -428,10 +433,10 @@ internal sealed class TextItemView : UserControl
             return;
         }
 
-        RecordPendingManualEdit();
         edit.Enabled = proofread.Enabled = result.Enabled = false;
         UpdateResultActions();
-        status.Text = scope.IsSelection ? "選択範囲を編集中…" : "原文全体を編集中…";
+        status.Text = scope.IsSelection ? "選択範囲を編集中…"
+            : target == result ? "編集結果を編集中…" : "原文全体を編集中…";
         try
         {
             var edited = await editText(scope.Input, editInstruction, lifetime.Token);
@@ -475,7 +480,9 @@ internal sealed class TextItemView : UserControl
     {
         undo.Enabled = result.Enabled && history.CanUndo;
         redo.Enabled = result.Enabled && history.CanRedo;
-        compare.Enabled = copy.Enabled = result.Enabled && history.Current.HasResult;
+        compare.Enabled = copy.Enabled = useResult.Enabled = result.Enabled && history.Current.HasResult;
+        if (!history.Current.HasResult)
+            useResult.Checked = false;
     }
 
     private void OnResultKeyDown(object? sender, KeyEventArgs e)
