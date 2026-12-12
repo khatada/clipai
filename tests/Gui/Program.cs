@@ -25,12 +25,11 @@ internal static class Program
         }
 
         Clipboard.SetText("元の文章");
-        var requests = 0;
+        var requests = new List<string>();
         using var window = new PreviewForm((text, _, _) =>
         {
-            Equal("元の文章", text, "AI input");
-            requests++;
-            return Task.FromResult("AIで編集した文章");
+            requests.Add(text);
+            return Task.FromResult(requests.Count == 1 ? "AIで編集した文章" : "文");
         });
         window.Show();
         Application.DoEvents();
@@ -70,12 +69,28 @@ internal static class Program
         Click(firstTextTab, "やり直す");
         Equal("手入力2", result.Text, "Redo manual input");
         Click(firstTextTab, "誤字・脱字を修正");
-        Equal(1, requests, "One AI request");
+        Equal(1, requests.Count, "One AI request");
+        Equal("元の文章", requests[0], "Default AI input remains the original");
         Equal("AIで編集した文章", result.Text, "AI result");
         Click(firstTextTab, "元に戻す");
         Equal("手入力2", result.Text, "One undo for an AI response");
         Click(firstTextTab, "やり直す");
         Equal("AIで編集した文章", result.Text, "Redo AI response");
+
+        Find<CheckBox>(firstTextTab, box => box.Text == "編集結果を対象にする").Checked = true;
+        Find<TextBox>(firstTextTab, box => !box.Multiline).Text = "短く";
+        result.Select(result.Text.IndexOf("文章", StringComparison.Ordinal), "文章".Length);
+        Click(firstTextTab, "AI編集");
+        Equal(2, requests.Count, "One follow-up AI request");
+        Equal("文章", requests[1], "Only the selected part of the current result was sent");
+        Equal("AIで編集した文", result.Text, "Follow-up preserved the rest of the result");
+        Equal("元の文章", Find<TextBox>(firstTextTab, box => box.ReadOnly).Text, "Original stays intact");
+        Click(firstTextTab, "元に戻す");
+        Equal("AIで編集した文章", result.Text, "One undo restores the earlier AI result");
+        Click(firstTextTab, "やり直す");
+        Equal("AIで編集した文", result.Text, "Redo restores the follow-up result");
+        Click(firstTextTab, "元に戻す");
+        Console.WriteLine("PASS: selected result is refined without changing the original");
 
         Clipboard.SetText("別のテキスト");
         Click(window, "クリップボードから追加");
