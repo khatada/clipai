@@ -12,6 +12,12 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 
+        if (args is ["--run-shortcut-instance", var workspaceDirectory, var instance])
+        {
+            global::Program.Run([ClipboardActivation.ImportArgument], instance, workspaceDirectory);
+            return;
+        }
+
         if (args is ["--seed-recovery", var seedDirectory])
         {
             SeedRecovery(seedDirectory);
@@ -101,8 +107,84 @@ internal static class Program
         Equal("手入力2", result.Text, "Original tab retains its history");
         Console.WriteLine("PASS: manual and AI undo/redo; independent tab histories");
         window.Close();
+        CheckShortcutActivation();
+        Console.WriteLine("PASS: shortcut installation, cold import and running-instance image import");
         CheckRecoveryAfterKill();
         Console.WriteLine("PASS: text, draft, image and active tab restored after forced process termination");
+    }
+
+    private static void CheckShortcutActivation()
+    {
+        var directory = Directory.CreateTempSubdirectory("clipai-shortcut-");
+        var instance = $"ClipAI.GuiChecks.{Guid.NewGuid():N}";
+        try
+        {
+            var appHost = Path.ChangeExtension(typeof(Program).Assembly.Location, ".exe");
+            var shortcut = ClipboardActivation.InstallShortcut(directory.FullName, appHost);
+            Equal(true, File.Exists(shortcut), "Windows shortcut was saved");
+
+            using (var store = new WorkspaceStore(directory.FullName))
+                store.Save(new WorkspaceSnapshot(0, 2, [new WorkspaceItem("テキスト 1", "保存済み", "", "", false, null)]));
+
+            Clipboard.SetText("ショートカットで追加");
+            using var first = StartChild("--run-shortcut-instance", directory.FullName, instance);
+            try
+            {
+                var cold = WaitForTabs(directory.FullName, first, 2);
+                Equal("保存済み", cold.Items[0].Source, "Cold import preserves restored tabs");
+                Equal("ショートカットで追加", cold.Items[1].Source, "Cold import captures clipboard text");
+                Equal(1, cold.SelectedIndex, "Cold import selects the new tab");
+
+                using var image = new Bitmap(8, 6);
+                Clipboard.SetImage(image);
+                using var repeated = StartChild("--run-shortcut-instance", directory.FullName, instance);
+                try
+                {
+                    Equal(true, repeated.WaitForExit(10_000), "Secondary launch hands off and exits");
+                    Equal(0, repeated.ExitCode, "Secondary launch completed successfully");
+                    var warm = WaitForTabs(directory.FullName, first, 3);
+                    Equal(true, warm.Items[2].ImageId.HasValue, "Existing window imports the image");
+                    Equal(2, warm.SelectedIndex, "Existing window selects the new image tab");
+                }
+                finally
+                {
+                    if (!repeated.HasExited)
+                    {
+                        repeated.Kill();
+                        repeated.WaitForExit();
+                    }
+                }
+            }
+            finally
+            {
+                if (!first.HasExited)
+                {
+                    first.Kill();
+                    first.WaitForExit();
+                }
+            }
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static WorkspaceSnapshot WaitForTabs(string directory, Process process, int count)
+    {
+        var timer = Stopwatch.StartNew();
+        var path = Path.Combine(directory, WorkspaceStore.SnapshotFileName);
+        while (!process.HasExited && timer.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            using (var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                var snapshot = JsonSerializer.Deserialize<WorkspaceSnapshot>(file);
+                if (snapshot?.Items.Count == count)
+                    return snapshot;
+            }
+            Thread.Sleep(25);
+        }
+        throw new InvalidOperationException($"The ClipAI window did not save {count} tabs.");
     }
 
     private static void CheckRecoveryAfterKill()
@@ -149,7 +231,7 @@ internal static class Program
         }
     }
 
-    private static Process StartChild(string scenario, string directory)
+    private static Process StartChild(string scenario, string directory, string? instance = null)
     {
         var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Missing test executable path.");
         var start = new ProcessStartInfo(executable) { UseShellExecute = false };
@@ -157,6 +239,8 @@ internal static class Program
             start.ArgumentList.Add(typeof(Program).Assembly.Location);
         start.ArgumentList.Add(scenario);
         start.ArgumentList.Add(directory);
+        if (instance is not null)
+            start.ArgumentList.Add(instance);
         return Process.Start(start) ?? throw new InvalidOperationException("Could not start recovery test.");
     }
 
