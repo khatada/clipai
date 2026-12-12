@@ -67,6 +67,7 @@ internal static class Program
         var firstTextTab = tabs.SelectedTab!;
         var editor = Find<TextBox>(firstTextTab, box => box.AccessibleName == "本文");
         var lightBackground = editor.BackColor;
+        CheckToolbarPosition(FindAction(firstTextTab, "AI編集"), tabs);
         EditSettings(window, dialog =>
         {
             Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = true;
@@ -92,9 +93,10 @@ internal static class Program
         Console.WriteLine("PASS: image import, preview and clipboard round trip");
 
         tabs.SelectedTab = firstTextTab;
+        Equal(0, CountVisibleActions(window, "画像をコピー"), "Image actions are hidden on the text tab");
         var result = Find<TextBox>(firstTextTab, box => box.AccessibleName == "本文");
         PasteResult(result, "手入力1");
-        Equal(true, Find<Button>(firstTextTab, button => (button.AccessibleName ?? button.Text) == "元に戻す").Enabled, "First manual edit entered history");
+        Equal(true, FindAction(firstTextTab, "元に戻す").Enabled, "First manual edit entered history");
         PasteResult(result, "手入力2");
         CheckDiff(window, firstTextTab);
         Console.WriteLine("PASS: diff dialog shows removed and added text");
@@ -136,7 +138,7 @@ internal static class Program
         Clipboard.SetText("別のテキスト");
         Click(window, "クリップボードから追加");
         var secondTextTab = tabs.SelectedTab!;
-        Equal(false, Find<Button>(secondTextTab, button => (button.AccessibleName ?? button.Text) == "元に戻す").Enabled, "Independent tab history");
+        Equal(false, FindAction(secondTextTab, "元に戻す").Enabled, "Independent tab history");
         tabs.SelectedTab = firstTextTab;
         Click(firstTextTab, "元に戻す");
         Equal("手入力2", result.Text, "Original tab retains its history");
@@ -146,9 +148,9 @@ internal static class Program
         Click(firstTextTab, "処理を中止");
         Equal(true, pendingTextToken.IsCancellationRequested, "Text cancellation reaches the LLM client");
         delayedText.SetResult("遅れて届いた結果");
-        WaitForUi(() => Find<Button>(firstTextTab, button => (button.AccessibleName ?? button.Text) == "AI編集").Enabled);
+        WaitForUi(() => FindAction(firstTextTab, "AI編集").Enabled);
         Equal("手入力2", result.Text, "Canceled text request preserves the result");
-        var savedAction = Find<Button>(firstTextTab, button => (button.AccessibleName ?? button.Text) == "定型指示で編集");
+        var savedAction = FindAction(firstTextTab, "定型指示で編集");
         Equal(false, savedAction.Visible, "No action before a saved instruction is configured");
         EditSettings(window, dialog =>
             Find<TextBox>(dialog, box => box.AccessibleName == "定型指示").Text = "短くする = テスト", accept: true);
@@ -160,7 +162,7 @@ internal static class Program
         EditSettings(window, dialog =>
             Find<TextBox>(dialog, box => box.AccessibleName == "定型指示").Clear(), accept: true);
         Equal(false, savedAction.Visible, "Clearing the instruction hides the action");
-        var versionButton = Find<Button>(firstTextTab, button => button.AccessibleName == "AI編集のバージョン");
+        var versionButton = FindAction(firstTextTab, "AI編集のバージョン");
         Click(firstTextTab, "AI編集のバージョン");
         var versionMenu = versionButton.ContextMenuStrip!;
         Equal(5, versionMenu.Items.Count, "Four AI versions plus the imported original");
@@ -306,7 +308,7 @@ internal static class Program
         Click(imageTab, "処理を中止");
         Equal(true, requests.SecondRequest.Task.Result.IsCancellationRequested, "OCR cancellation reaches the HTTP client");
         requests.ReleaseSecondRequest.SetResult(true);
-        WaitForUi(() => Find<Button>(imageTab, button => (button.AccessibleName ?? button.Text) == "AIで文字抽出").Enabled);
+        WaitForUi(() => FindAction(imageTab, "AIで文字抽出").Enabled);
         Equal(before + 1, tabs.TabCount, "Canceled OCR creates no late result tab");
     }
 
@@ -733,7 +735,7 @@ internal static class Program
         Equal("復元する指示\r\n2行目", Find<TextBox>(textTab, box => box.AccessibleName == "AIへの指示").Text, "Restored instruction");
         Equal("途中の結果", Find<TextBox>(textTab, box => box.AccessibleName == "本文").Text, "Restored draft result");
         Equal("AIの保存版", windowSnapshot.Items[0].AiVersions?.Single().Text, "AI version survives forced exit");
-        Equal(true, Find<Button>(textTab, button => (button.AccessibleName ?? button.Text) == "結果をコピー").Enabled, "Restored result is usable");
+        Equal(true, FindAction(textTab, "結果をコピー").Enabled, "Restored result is usable");
         Equal("再起動時のクリップボード", Clipboard.GetText(), "Restore does not overwrite clipboard");
 
         var imageTab = tabs.TabPages[1];
@@ -757,6 +759,8 @@ internal static class Program
 
         Equal(2, tabs.TabCount, "Image imported into its own tab");
         var imageTab = tabs.SelectedTab!;
+        CheckToolbarPosition(FindAction(imageTab, "画像をコピー"), tabs);
+        Equal(0, CountVisibleActions(window, "AI編集"), "Text actions are hidden on the image tab");
         var preview = Find<PictureBox>(imageTab);
         Equal(PictureBoxSizeMode.Zoom, preview.SizeMode, "Image zoom mode");
         Equal(screenshot.Size, preview.Image?.Size ?? Size.Empty, "Preview image size");
@@ -822,10 +826,23 @@ internal static class Program
 
     private static void Click(Control root, string caption)
     {
-        var button = Find<Button>(root, item => (item.AccessibleName ?? item.Text) == caption);
+        var button = FindAction(root, caption);
         Equal(true, button.Enabled && button.Visible, $"Button can be clicked: {caption}");
         button.PerformClick();
         Application.DoEvents();
+    }
+
+    private static Button FindAction(Control root, string caption) =>
+        Find<Button>(root is TabPage ? root.FindForm()! : root, item => (item.AccessibleName ?? item.Text) == caption);
+
+    private static int CountVisibleActions(Control root, string caption) =>
+        Descendants(root).OfType<Button>().Count(button => button.Visible && button.AccessibleName == caption);
+
+    private static void CheckToolbarPosition(Button action, TabControl tabs)
+    {
+        Equal(true, action.Visible, "Selected tab action is visible");
+        var actionBottom = action.PointToScreen(new Point(0, action.Height)).Y;
+        Equal(true, actionBottom <= tabs.PointToScreen(Point.Empty).Y, "Toolbar sits above the tab headers");
     }
 
     private static T Find<T>(Control root, Func<T, bool>? predicate = null) where T : Control
