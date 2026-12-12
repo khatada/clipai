@@ -19,7 +19,6 @@ internal sealed class MarkdownPreview : Form
         var preview = new RichTextBox
         {
             Dock = DockStyle.Fill,
-            ReadOnly = true,
             DetectUrls = false,
             AccessibleName = "Markdownの整形表示"
         };
@@ -33,6 +32,7 @@ internal sealed class MarkdownPreview : Form
         using var renderer = new PreviewRenderer(preview);
         foreach (var block in Markdown.Parse(markdown, Pipeline))
             renderer.RenderBlock(block);
+        preview.ReadOnly = true;
         preview.Select(0, 0);
         preview.ScrollToCaret();
     }
