@@ -5,9 +5,17 @@ internal sealed class TextEditHistory
     private const int MaxStates = 65;
     private const long MaxCharacters = 2_000_000;
 
-    private readonly List<TextEditState> states = [new("", false)];
+    private readonly List<TextEditState> states;
     private int position;
     private long characters;
+
+    public TextEditHistory() : this(new TextEditState("", false)) { }
+
+    public TextEditHistory(TextEditState initial)
+    {
+        states = [initial];
+        characters = initial.Text.Length;
+    }
 
     public TextEditState Current => states[position];
     public bool CanUndo => position > 0;
