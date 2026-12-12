@@ -4,19 +4,13 @@ Windowsのクリップボードからテキストを取り込み、AIで部分�
 
 ## Windows向けの配布版
 
-[GitHub Releases](https://github.com/khatada/clipai/releases) から `ClipAI-win-x64.zip` をダウンロードし、展開します。Windows x64向けの配布版には.NETランタイムが含まれます。AI編集を使う場合は、PowerShellでAPIキーを設定して同じセッションから起動します。
-
-```powershell
-$env:OPENAI_API_KEY = '<APIキー>'
-.\ClipAi.exe
-```
+[GitHub Releases](https://github.com/khatada/clipai/releases) から `ClipAI-win-x64.zip` をダウンロードし、展開します。Windows x64向けの配布版には.NETランタイムが含まれます。展開した `ClipAi.exe` を起動し、AI編集を使う場合は **設定** でAPIキーを入力します。
 
 ## ソースから起動
 
-Windowsと.NET 9 SDKが必要です。鉤括弧の中を自分のOpenAI APIキーに差し替えてください。
+Windowsと.NET 9 SDKが必要です。
 
 ```powershell
-$env:OPENAI_API_KEY = '<APIキー>'
 dotnet run --project .\ClipAi.csproj
 ```
 
@@ -40,7 +34,7 @@ dotnet run --project .\ClipAi.csproj
 
 ### クリップボード取り込みショートカット
 
-ClipAIの上部にある **ショートカットを設定** を一度押します。Windowsのスタートメニューに取り込み用ショートカットが作られます。以後、任意のアプリで文章や画像をコピーして **Ctrl+Alt+Shift+V** を押すと、新しいタブに取り込みます。ClipAIを閉じている場合は起動し、開いている場合は同じウィンドウを前面に戻します。
+ClipAIの上部で **設定 → ショートカットを設定** を一度押します。Windowsのスタートメニューに取り込み用ショートカットが作られます。以後、任意のアプリで文章や画像をコピーして **Ctrl+Alt+Shift+V** を押すと、新しいタブに取り込みます。ClipAIを閉じている場合は起動し、開いている場合は同じウィンドウを前面に戻します。
 
 配布版を別のフォルダーに移動した場合は、移動先の `ClipAi.exe` からもう一度設定してください。キーが別のアプリに割り当てられている場合は、スタートメニューのショートカットのプロパティで変更できます。
 
@@ -50,7 +44,15 @@ Windowsでスクリーンショットを撮ってクリップボードに入れ�
 
 ## 表示設定
 
-上部の **ダークモード** で、タブや編集欄、差分ウィンドウを暗い配色に切り替えられます。**背景透過** は Windows 11 22H2 以降で使えます。ウィンドウ背景に Windows のアクリル効果を使い、文字・画像・編集欄は不透明のまま表示します。背景効果は Windows の設定にも従います。
+上部の **設定 → ダークモード** で、タブや編集欄、差分ウィンドウを暗い配色に切り替えられます。**背景透過** は Windows 11 22H2 以降で使えます。ウィンドウ背景に Windows のアクリル効果を使い、文字・画像・編集欄は不透明のまま表示します。背景効果は Windows の設定にも従います。
+
+表示設定は **OK** を押すと `%LOCALAPPDATA%\ClipAI\Workspace\settings.ini` に保存され、次回起動時に読み込まれます。設定ファイルの形式は次のとおりです。
+
+```ini
+[Appearance]
+DarkMode=false
+TransparentBackground=false
+```
 
 ## 自動保存と復元
 
@@ -60,11 +62,11 @@ Windowsでスクリーンショットを撮ってクリップボードに入れ�
 
 ## AI接続
 
-既定モデルは `gpt-6-luna` です。必要に応じて `OPENAI_MODEL` をResponses APIの `apply_patch` 対応モデルに設定できます。
+**設定** でLLMプロバイダ、API URL、モデル、APIキーを指定します。OpenAIとOpenRouterではURLとモデルの既定値があり、空欄でも使えます。OpenAI互換を選ぶ場合は、`apply_patch` に対応するResponses APIの完全なURLとモデル名を指定します。URLはHTTPS、またはループバックのHTTPを使えます。
 
-AI編集を押すと編集対象のテキストと指示をOpenAI APIに送信します。編集ループにはResponses APIの `previous_response_id` を使います。アプリ内の `clipboard.txt` はメモリ上の作業コピーです。パッチエンジンは行単位の厳密な文脈一致でV4Aを適用し、不一致や曖昧な一致をAPIに返します。
+APIキーはWindows DPAPIで現在のユーザー向けに暗号化し、`settings.ini` の `[LLM]` セクションに保存します。キー欄は空白で開き、同じ接続先では保存済みのキーを保持します。保存したキーを削除するには **保存済みのキーを削除** を選びます。公式の既定URLでは `OPENAI_API_KEY` または `OPENROUTER_API_KEY` も使えます。OpenAIのモデル欄が空白の場合は `OPENAI_MODEL` にも対応します。
 
-AI編集はプレーンテキストが対象です。テキストのプレビューは原文と結果の左右表示です。
+AI編集時には選択した接続先へ編集対象のテキストと指示を送ります。パッチはメモリ上の `clipboard.txt` に適用し、結果はアプリ内で確認できます。
 
 ## 開発方針
 

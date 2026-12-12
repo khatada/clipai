@@ -48,22 +48,29 @@ internal static class Program
         var tabs = Find<TabControl>(window);
         Equal(1, tabs.TabCount, "Initial text tab");
         var firstTextTab = tabs.SelectedTab!;
-        var appearance = Find<CheckBox>(window, box => box.Text == "ダークモード");
         var editor = Find<TextBox>(firstTextTab, box => box.Multiline && !box.ReadOnly);
         var lightBackground = editor.BackColor;
-        appearance.Checked = true;
+        EditSettings(window, dialog =>
+        {
+            Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = true;
+            var transparency = Find<CheckBox>(dialog, box => box.Text == "背景透過");
+            if (transparency.Enabled)
+                transparency.Checked = true;
+        }, accept: true);
         Equal(TabDrawMode.OwnerDrawFixed, tabs.DrawMode, "Dark tab headers");
         Equal(true, editor.BackColor.GetBrightness() < lightBackground.GetBrightness(), "Dark editor background");
-        var transparency = Find<CheckBox>(window, box => box.Text == "背景透過");
-        if (transparency.Enabled)
+        Equal(1.0, window.Opacity, "Foreground controls remain opaque");
+
+        EditSettings(window, dialog => Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = false,
+            accept: false);
+        Equal(true, window.DarkMode, "Cancel keeps the applied appearance");
+        EditSettings(window, dialog =>
         {
-            transparency.Checked = true;
-            Equal(1.0, window.Opacity, "Foreground controls remain opaque");
-            transparency.Checked = false;
-        }
-        appearance.Checked = false;
+            Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = false;
+            Find<CheckBox>(dialog, box => box.Text == "背景透過").Checked = false;
+        }, accept: true);
         Equal(lightBackground, editor.BackColor, "Light palette restored");
-        Console.WriteLine("PASS: appearance switches and opaque controls");
+        Console.WriteLine("PASS: settings dialog applies appearance and respects cancel");
         CheckImageRoundTrip(window, tabs);
         Console.WriteLine("PASS: image import, preview and clipboard round trip");
 
@@ -121,10 +128,39 @@ internal static class Program
         Equal("手入力2", result.Text, "Original tab retains its history");
         Console.WriteLine("PASS: manual and AI undo/redo; independent tab histories");
         window.Close();
+        CheckLlmRouting();
+        Console.WriteLine("PASS: configured endpoint and OpenRouter patch tool round trip");
         CheckShortcutActivation();
         Console.WriteLine("PASS: shortcut installation, cold import and running-instance image import");
         CheckRecoveryAfterKill();
         Console.WriteLine("PASS: text, draft, image and active tab restored after forced process termination");
+    }
+
+    private static void EditSettings(PreviewForm window, Action<SettingsDialog> edit, bool accept)
+    {
+        var verified = false;
+        Exception? failure = null;
+        window.BeginInvoke((Action)(() =>
+        {
+            var dialog = Application.OpenForms.OfType<SettingsDialog>().SingleOrDefault();
+            try
+            {
+                if (dialog is null)
+                    throw new InvalidOperationException("The settings window did not open.");
+                edit(dialog);
+                Click(dialog, accept ? "OK" : "キャンセル");
+                verified = true;
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+                dialog?.Close();
+            }
+        }));
+        Click(window, "設定");
+        if (failure is not null)
+            throw new InvalidOperationException("Settings dialog check failed.", failure);
+        Equal(true, verified, "Settings dialog was exercised");
     }
 
     private static void CheckMarkdownPreview(PreviewForm window, TabPage tab)
@@ -174,6 +210,46 @@ internal static class Program
         Equal(true, verified, "Markdown preview was inspected");
     }
 
+    private static void CheckLlmRouting()
+    {
+        using var client = new HttpClient(new PatchResponseHandler());
+        var settings = new LlmSettings(LlmProvider.OpenRouter, "https://example.invalid/api/v1/responses", "test/model", "test-key");
+        var edited = Task.Run(() => PatchAgent.EditAsync("原文", "編集", settings, CancellationToken.None, client))
+            .GetAwaiter().GetResult();
+        Equal("完了", edited, "Configured provider applied its V4A edit");
+    }
+
+    private sealed class PatchResponseHandler : HttpMessageHandler
+    {
+        private int calls;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Equal("https://example.invalid/api/v1/responses", request.RequestUri?.AbsoluteUri, "Configured API URL");
+            Equal("Bearer test-key", request.Headers.Authorization?.ToString(), "Configured API key");
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            Equal("test/model", body.RootElement.GetProperty("model").GetString(), "Configured model");
+            Equal("openrouter:apply_patch", body.RootElement.GetProperty("tools")[0].GetProperty("type").GetString(), "OpenRouter tool name");
+            var input = body.RootElement.GetProperty("input");
+            calls++;
+            if (calls == 2)
+            {
+                Equal(3, input.GetArrayLength(), "Stateless replay contains the original, patch call and tool output");
+                Equal("apply_patch_call_output", input[2].GetProperty("type").GetString(), "Patch result sent back");
+                Equal("completed", input[2].GetProperty("status").GetString(), "Patch applied successfully");
+            }
+
+            var response = calls == 1
+                ? """
+                    {"id":"first","status":"completed","output":[
+                      {"type":"apply_patch_call","call_id":"patch","operation":
+                        {"type":"update_file","path":"clipboard.txt","diff":"@@\n-原文\n+完了"}}]}
+                    """
+                : """{"id":"second","status":"completed","output":[]}""";
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(response) };
+        }
+    }
+
     private static void CheckShortcutActivation()
     {
         var directory = Directory.CreateTempSubdirectory("clipai-shortcut-");
@@ -185,7 +261,8 @@ internal static class Program
             Equal(true, File.Exists(shortcut), "Windows shortcut was saved");
 
             using (var store = new WorkspaceStore(directory.FullName))
-                store.Save(new WorkspaceSnapshot(0, 2, [new WorkspaceItem("テキスト 1", "保存済み", "", "", false, null)]));
+                store.Save(new WorkspaceSnapshot(0, 2, [new WorkspaceItem("テキスト 1", "保存済み", "", "", false, null)],
+                    DarkMode: true));
 
             Clipboard.SetText("ショートカットで追加");
             using var first = StartChild("--run-shortcut-instance", directory.FullName, instance);
@@ -195,6 +272,8 @@ internal static class Program
                 Equal("保存済み", cold.Items[0].Source, "Cold import preserves restored tabs");
                 Equal("ショートカットで追加", cold.Items[1].Source, "Cold import captures clipboard text");
                 Equal(1, cold.SelectedIndex, "Cold import selects the new tab");
+                Equal(true, AppSettings.Load(Path.Combine(directory.FullName, AppSettings.FileName))?.DarkMode ?? false,
+                    "Legacy workspace appearance was migrated to INI");
 
                 using var image = new Bitmap(8, 6);
                 Clipboard.SetImage(image);
@@ -313,7 +392,14 @@ internal static class Program
         window.Shown += (_, _) =>
         {
             var tabs = Find<TabControl>(window);
-            Find<CheckBox>(window, box => box.Text == "ダークモード").Checked = true;
+            EditSettings(window, dialog =>
+            {
+                Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = true;
+                Find<ComboBox>(dialog).SelectedIndex = (int)LlmProvider.OpenRouter;
+                Find<TextBox>(dialog, box => box.AccessibleName == "API URL").Text = "https://example.invalid/api/v1/responses";
+                Find<TextBox>(dialog, box => box.AccessibleName == "モデル").Text = "test/model";
+                Find<TextBox>(dialog, box => box.AccessibleName == "APIキー").Text = "gui-check-secret";
+            }, accept: true);
             var textTab = tabs.SelectedTab!;
             Find<TextBox>(textTab, box => !box.Multiline).Text = "復元する指示";
             PasteResult(Find<TextBox>(textTab, box => box.Multiline && !box.ReadOnly), "途中の結果");
@@ -349,7 +435,13 @@ internal static class Program
         var tabs = Find<TabControl>(window);
         Equal(2, tabs.TabCount, "Only saved tabs are restored");
         Equal(0, tabs.SelectedIndex, "Previously selected tab");
-        Equal(true, Find<CheckBox>(window, box => box.Text == "ダークモード").Checked, "Restored dark mode preference");
+        Equal(true, window.DarkMode, "Restored dark mode preference");
+        var settings = AppSettings.Load(Path.Combine(directory, AppSettings.FileName));
+        Equal(true, settings?.DarkMode ?? false, "Restored appearance came from the INI");
+        Equal(new LlmSettings(LlmProvider.OpenRouter, "https://example.invalid/api/v1/responses", "test/model", "gui-check-secret"),
+            settings?.Llm, "Provider, URL, model and DPAPI key survive restart");
+        var ini = File.ReadAllText(Path.Combine(directory, AppSettings.FileName));
+        Equal(false, ini.Contains("gui-check-secret", StringComparison.Ordinal), "The INI never contains the plaintext API key");
         var textTab = tabs.TabPages[0];
         Equal("復元する原文", Find<TextBox>(textTab, box => box.ReadOnly).Text, "Restored original");
         Equal("復元する指示", Find<TextBox>(textTab, box => !box.Multiline).Text, "Restored instruction");

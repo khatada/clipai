@@ -1,12 +1,14 @@
 using System.Drawing.Imaging;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 internal sealed record WorkspaceItem(
     string Title, string? Source, string Instruction, string Result, bool HasResult, Guid? ImageId);
 
 internal sealed record WorkspaceSnapshot(
     int SelectedIndex, int NextItemNumber, List<WorkspaceItem> Items,
-    bool DarkMode = false, bool TransparentBackground = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DarkMode = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool TransparentBackground = false);
 
 internal sealed class WorkspaceStore : IDisposable
 {
@@ -74,7 +76,7 @@ internal sealed class WorkspaceStore : IDisposable
 
     private string ImagePath(Guid id) => Path.Combine(directory, $"{id:N}.png");
 
-    private static void WriteAtomic(string destination, Action<FileStream> write)
+    internal static void WriteAtomic(string destination, Action<FileStream> write)
     {
         var temporary = destination + ".tmp";
         try
