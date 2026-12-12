@@ -7,7 +7,13 @@ internal static class Program
     private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        var instance = ClipboardActivation.InstanceName();
+        var workspaceDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClipAI", "Workspace");
+        Run(args, ClipboardActivation.InstanceName(), workspaceDirectory);
+    }
+
+    internal static void Run(string[] args, string instance, string workspaceDirectory)
+    {
         using var mutex = new Mutex(false, @"Local\" + instance);
         if (!TryAcquire(mutex))
         {
@@ -30,8 +36,6 @@ internal static class Program
 
         try
         {
-            var workspaceDirectory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClipAI", "Workspace");
             using var window = new PreviewForm(workspaceDirectory: workspaceDirectory,
                 importOnStartup: args.Contains(ClipboardActivation.ImportArgument, StringComparer.Ordinal));
             using var stop = new CancellationTokenSource();
