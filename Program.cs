@@ -81,6 +81,7 @@ internal sealed class PreviewForm : Form
     private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
     private readonly Button closeItem = new() { Text = "タブを閉じる", AutoSize = true, Enabled = false };
     private readonly Func<string, string, CancellationToken, Task<string>> editText;
+    private readonly Func<byte[], CancellationToken, Task<string>> readImageText;
     private readonly Label saveStatus = new() { AutoSize = true, Visible = false, Margin = new Padding(8, 7, 0, 0) };
     private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 350 };
     private WorkspaceStore? workspace;
@@ -91,9 +92,11 @@ internal sealed class PreviewForm : Form
     internal bool DarkMode => appearance.DarkMode;
 
     public PreviewForm(Func<string, string, CancellationToken, Task<string>>? editText = null,
-        string? workspaceDirectory = null, bool importOnStartup = false)
+        string? workspaceDirectory = null, bool importOnStartup = false,
+        Func<byte[], CancellationToken, Task<string>>? readImageText = null)
     {
         this.editText = editText ?? ((text, instruction, token) => PatchAgent.EditAsync(text, instruction, appearance.Llm, token));
+        this.readImageText = readImageText ?? ((png, token) => LocalImageOcr.ReadAsync(png, token));
         settingsPath = workspaceDirectory is null ? null : Path.Combine(workspaceDirectory, AppSettings.FileName);
         Text = "ClipAI";
         Width = 960;
@@ -253,7 +256,7 @@ internal sealed class PreviewForm : Form
             var clipboard = Clipboard.GetDataObject();
             if (clipboard?.GetData(DataFormats.Bitmap, autoConvert: true) is Image bitmap)
             {
-                AddItem("画像", new ImageItemView(bitmap));
+                AddItem("画像", CreateImageView(bitmap));
                 return;
             }
 
@@ -262,7 +265,7 @@ internal sealed class PreviewForm : Form
             {
                 using (png)
                 using (var decoded = Image.FromStream(png))
-                    AddItem("画像", new ImageItemView(new Bitmap(decoded)));
+                    AddItem("画像", CreateImageView(new Bitmap(decoded)));
                 return;
             }
 
@@ -283,6 +286,13 @@ internal sealed class PreviewForm : Form
             status.Text = "クリップボードの画像を読み込めませんでした";
         }
     }
+
+    private ImageItemView CreateImageView(Image image, Guid? id = null) =>
+        new(image, readImageText, text =>
+        {
+            var initial = new WorkspaceItem("", text, "", text, true, null);
+            AddItem("抽出テキスト", new TextItemView(text, editText, initial));
+        }, id);
 
     private void AddItem(string label, Control view)
     {
@@ -322,7 +332,7 @@ internal sealed class PreviewForm : Form
                 foreach (var item in snapshot.Items)
                 {
                     Control view = item.ImageId is { } id
-                        ? new ImageItemView(workspace.LoadImage(id), id)
+                        ? CreateImageView(workspace.LoadImage(id), id)
                         : new TextItemView(item.Source!, editText, item);
                     restored.Add((item.Title, view));
                 }
@@ -405,7 +415,10 @@ internal sealed class ImageItemView : UserControl
     public Guid Id { get; }
     public Image Image { get; }
 
-    public ImageItemView(Image image, Guid? id = null)
+    private readonly CancellationTokenSource lifetime = new();
+
+    public ImageItemView(Image image, Func<byte[], CancellationToken, Task<string>> readImageText,
+        Action<string> showText, Guid? id = null)
     {
         Id = id ?? Guid.NewGuid();
         Image = image;
@@ -421,7 +434,8 @@ internal sealed class ImageItemView : UserControl
         var dimensions = $"{image.Width} × {image.Height} px";
         var status = new Label { Text = dimensions, AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
         var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = false };
-        actions.Controls.AddRange([copy, status]);
+        var ocr = new Button { Text = "AIで文字抽出", AutoSize = true };
+        actions.Controls.AddRange([copy, ocr, status]);
         Controls.Add(preview);
         Controls.Add(actions);
 
@@ -437,7 +451,53 @@ internal sealed class ImageItemView : UserControl
                 status.Text = "クリップボードにコピーできませんでした";
             }
         };
-        Disposed += (_, _) => image.Dispose();
+        ocr.Click += async (_, _) =>
+        {
+            var token = lifetime.Token;
+            ocr.Enabled = false;
+            status.Text = "Ollamaで文字を抽出中…";
+            try
+            {
+                using var snapshot = new Bitmap(image);
+                var png = await Task.Run(() =>
+                {
+                    using var stream = new MemoryStream();
+                    snapshot.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+                    return stream.ToArray();
+                }, token);
+                token.ThrowIfCancellationRequested();
+                var text = await readImageText(png, token);
+                if (token.IsCancellationRequested || IsDisposed)
+                    return;
+                if (string.IsNullOrWhiteSpace(text))
+                    status.Text = "読み取れる文字がありませんでした";
+                else
+                {
+                    showText(text);
+                    status.Text = "抽出テキストを開きました";
+                }
+            }
+            catch (Exception) when (token.IsCancellationRequested) { }
+            catch (HttpRequestException)
+            {
+                status.Text = "Ollamaに接続できません。ローカルで起動してください。";
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ExternalException or JsonException or OperationCanceledException)
+            {
+                status.Text = ex is OperationCanceledException ? "ローカルOCRがタイムアウトしました" : ex.Message;
+            }
+            finally
+            {
+                if (!token.IsCancellationRequested && !IsDisposed)
+                    ocr.Enabled = true;
+            }
+        };
+        Disposed += (_, _) =>
+        {
+            lifetime.Cancel();
+            lifetime.Dispose();
+            image.Dispose();
+        };
     }
 }
 
