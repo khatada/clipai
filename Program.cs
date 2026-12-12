@@ -75,13 +75,12 @@ internal static class Program
 
 internal sealed class PreviewForm : Form
 {
-    private readonly TabControl tabs = new() { Dock = DockStyle.Fill };
+    private readonly EditorTabs tabs = new() { Dock = DockStyle.Fill };
     private readonly string? settingsPath;
     private AppSettings appearance = new();
     private bool migrateAppearance;
     private readonly FlowLayoutPanel tools = new() { Dock = DockStyle.Top, AutoSize = true };
     private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
-    private readonly Button closeItem = new() { Text = "タブを閉じる", AutoSize = true, Enabled = false };
     private readonly Func<string, string, CancellationToken, Task<string>> editText;
     private readonly Func<byte[], LlmSettings, CancellationToken, Task<string>> readImageText;
     private readonly Label saveStatus = new() { AutoSize = true, Visible = false, Margin = new Padding(8, 7, 0, 0) };
@@ -113,9 +112,11 @@ internal sealed class PreviewForm : Form
         MinimumSize = new Size(570, 320);
         StartPosition = FormStartPosition.CenterScreen;
 
-        var addItem = new Button { Text = "クリップボードから追加", AutoSize = true };
-        var settings = new Button { Text = "設定", AutoSize = true };
-        tools.Controls.AddRange([addItem, closeItem, settings, saveStatus, status]);
+        var addItem = new IconButton("\uE710", "クリップボードから追加");
+        var settings = new IconButton("\uE713", "設定");
+        tools.Padding = new Padding(8, 3, 8, 3);
+        tools.Controls.AddRange([addItem, settings, saveStatus, status]);
+        tabs.CloseRequested += CloseTab;
         settings.Click += (_, _) => ShowSettings();
         tabs.DrawItem += DrawTab;
         Controls.Add(tabs);
@@ -144,18 +145,26 @@ internal sealed class PreviewForm : Form
             workspace?.Dispose();
         };
         addItem.Click += (_, _) => AddClipboardItem();
-        closeItem.Click += (_, _) =>
-        {
-            var selected = tabs.SelectedTab;
-            if (selected is null)
-                return;
+    }
 
-            tabs.TabPages.Remove(selected);
-            selected.Dispose();
-            closeItem.Enabled = tabs.TabCount > 0;
-            status.Text = tabs.TabCount == 0 ? "画像またはテキストをコピーして追加してください" : "";
-            ScheduleWorkspaceSave();
-        };
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == (Keys.Control | Keys.W) && tabs.SelectedIndex >= 0)
+        {
+            CloseTab(tabs.SelectedIndex);
+            return true;
+        }
+
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private void CloseTab(int index)
+    {
+        var tab = tabs.TabPages[index];
+        tabs.TabPages.RemoveAt(index);
+        tab.Dispose();
+        status.Text = tabs.TabCount == 0 ? "画像またはテキストをコピーして追加してください" : "";
+        ScheduleWorkspaceSave();
     }
 
     private void LoadAppearance()
@@ -211,7 +220,6 @@ internal sealed class PreviewForm : Form
     private void ApplyAppearance()
     {
         WindowAppearance.ApplyPalette(this, DarkMode);
-        tabs.DrawMode = DarkMode ? TabDrawMode.OwnerDrawFixed : TabDrawMode.Normal;
         foreach (TabPage tab in tabs.TabPages)
             tab.UseVisualStyleBackColor = !DarkMode;
 
@@ -233,14 +241,28 @@ internal sealed class PreviewForm : Form
 
     private void DrawTab(object? sender, DrawItemEventArgs e)
     {
-        if (!DarkMode || e.Index < 0 || e.Index >= tabs.TabCount)
+        if (e.Index < 0 || e.Index >= tabs.TabCount)
             return;
 
-        using var background = new SolidBrush(e.Index == tabs.SelectedIndex
-            ? Color.FromArgb(66, 66, 66) : Color.FromArgb(32, 32, 32));
+        var selected = e.Index == tabs.SelectedIndex;
+        var highContrast = SystemInformation.HighContrast;
+        var surface = highContrast ? SystemColors.Control : DarkMode
+            ? Color.FromArgb(39, 42, 48) : Color.FromArgb(234, 238, 245);
+        using var background = new SolidBrush(selected ? tabs.TabPages[e.Index].BackColor : surface);
         e.Graphics.FillRectangle(background, e.Bounds);
-        TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, tabs.Font, e.Bounds,
-            tabs.ForeColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        if (selected)
+        {
+            using var accent = new SolidBrush(highContrast ? SystemColors.Highlight :
+                DarkMode ? Color.FromArgb(145, 176, 255) : Color.FromArgb(58, 92, 192));
+            e.Graphics.FillRectangle(accent, e.Bounds.X, e.Bounds.Y, e.Bounds.Width, 2);
+        }
+
+        var close = tabs.CloseBounds(e.Index);
+        var caption = Rectangle.FromLTRB(e.Bounds.Left + 8, e.Bounds.Top, close.Left - 3, e.Bounds.Bottom);
+        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
+        TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, tabs.Font, caption, tabs.ForeColor, flags);
+        TextRenderer.DrawText(e.Graphics, "×", tabs.Font, close, tabs.ForeColor,
+            flags | TextFormatFlags.HorizontalCenter);
         if ((e.State & DrawItemState.Focus) != 0)
             e.DrawFocusRectangle();
     }
@@ -337,7 +359,6 @@ internal sealed class PreviewForm : Form
         tabs.TabPages.Add(item);
         if (select)
             tabs.SelectedTab = item;
-        closeItem.Enabled = true;
         status.Text = "";
     }
 
@@ -585,12 +606,12 @@ internal sealed class ImageItemView : UserControl
             SizeMode = PictureBoxSizeMode.Zoom,
             AccessibleName = "クリップボードの画像"
         };
-        var copy = new Button { Text = "画像をコピー", AutoSize = true };
+        var copy = new IconButton("\uE8C8", "画像をコピー");
         var dimensions = $"{image.Width} × {image.Height} px";
         var status = new Label { Text = dimensions, AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
         var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = false };
-        var ocr = new Button { Text = "AIで文字抽出", AutoSize = true };
-        var cancel = new Button { Text = "処理を中止", AutoSize = true, Visible = false };
+        var ocr = new IconButton("\uE8A1", "AIで文字抽出");
+        var cancel = new IconButton("\uE71A", "処理を中止") { Visible = false };
         CancellationTokenSource? activeRequest = null;
         cancel.Click += (_, _) =>
         {
@@ -704,22 +725,27 @@ internal sealed class TextItemView : UserControl
 
     private const string MarkdownInstruction = "内容と言語を保ったままMarkdownに整形してください。必要に応じて見出し、箇条書き、引用、コードブロック、表を使ってください。事実を追加せず、変換結果を外側のコードフェンスで囲まないでください。";
 
-    private readonly TextBox source = new() { Multiline = true, ReadOnly = true, HideSelection = false, AccessibleName = "原文" };
-    private readonly TextBox result = new() { Multiline = true, AcceptsReturn = true, AcceptsTab = true, HideSelection = false };
-    private readonly TextBox instruction = new() { PlaceholderText = "例：誤字脱字を直す" };
-    private readonly CheckBox useResult = new() { Text = "編集結果を対象にする", AutoSize = true, Enabled = false };
-    private readonly Button edit = new() { Text = "AI編集", AutoSize = true };
-    private readonly Button runSavedInstruction = new() { Text = "定型指示で編集", AutoSize = true, Visible = false };
+    private readonly string original;
+    private readonly TextBox result = new() { Multiline = true, AcceptsReturn = true, AcceptsTab = true, HideSelection = false, AccessibleName = "本文" };
+    private readonly TextBox instruction = new()
+    {
+        Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, AccessibleName = "AIへの指示"
+    };
+    private readonly IconButton edit = new IconButton("\uE724", "AI編集") { AccessibleDescription = "Ctrl+Enterで実行" };
+    private readonly IconButton runSavedInstruction = new IconButton("\uE734", "定型指示で編集") { Visible = false };
     private string savedInstruction = "";
-    private readonly Button proofread = new() { Text = "誤字・脱字を修正", AutoSize = true };
-    private readonly Button markdown = new() { Text = "Markdown化", AutoSize = true };
-    private readonly Button cancel = new() { Text = "処理を中止", AutoSize = true, Visible = false };
-    private readonly Button markdownPreview = new() { Text = "Markdownプレビュー", AutoSize = true };
-    private readonly Button undo = new() { Text = "元に戻す", AutoSize = true, Enabled = false };
-    private readonly Button redo = new() { Text = "やり直す", AutoSize = true, Enabled = false };
-    private readonly Button compare = new() { Text = "差分を表示", AutoSize = true, Enabled = false };
-    private readonly Button copy = new() { Text = "結果をコピー", AutoSize = true, Enabled = false };
-    private readonly Label status = new() { AutoSize = true };
+    private readonly Button proofread = new IconButton("\uE73E", "誤字・脱字を修正");
+    private readonly Button markdown = new IconButton("\uE943", "Markdown化");
+    private readonly Button cancel = new IconButton("\uE71A", "処理を中止") { Visible = false };
+    private readonly Button markdownPreview = new IconButton("\uE890", "Markdownプレビュー");
+    private readonly Button undo = new IconButton("\uE7A7", "元に戻す") { Enabled = false };
+    private readonly Button redo = new IconButton("\uE7A6", "やり直す") { Enabled = false };
+    private readonly Button compare = new IconButton("\uE8AB", "差分を表示") { Enabled = false };
+    private readonly Button copy = new IconButton("\uE8C8", "結果をコピー") { Enabled = false };
+    private readonly Button versions = new IconButton("\uE81C", "AI編集のバージョン") { Enabled = false };
+    private ContextMenuStrip? versionMenu;
+    private AiVersion[]? aiVersions;
+    private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 8, 0, 0) };
     private readonly CancellationTokenSource lifetime = new();
     private CancellationTokenSource? activeRequest;
     private readonly TextEditHistory history;
@@ -730,60 +756,54 @@ internal sealed class TextItemView : UserControl
     public event Action? WorkspaceChanged;
 
     public WorkspaceItem CaptureWorkspaceItem(string title) =>
-        new(title, source.Text, instruction.Text, result.Text, history.Current.HasResult || pendingManualEdit, null);
+        new(title, original, instruction.Text, result.Text, true, null, aiVersions);
 
     public TextItemView(string clipboardText, Func<string, string, CancellationToken, Task<string>> editText,
         WorkspaceItem? restored = null)
     {
         this.editText = editText;
-        history = restored is null
-            ? new TextEditHistory()
-            : new TextEditHistory(new TextEditState(restored.Result, restored.HasResult));
+        original = clipboardText;
+        aiVersions = restored?.AiVersions;
+        var initialText = restored is { HasResult: true } ? restored.Result : original;
+        history = new TextEditHistory(new TextEditState(initialText, true));
         Dock = DockStyle.Fill;
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 2 };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        result.Dock = DockStyle.Fill;
+        result.ScrollBars = ScrollBars.Both;
+        result.WordWrap = false;
+        result.Text = initialText;
+        layout.Controls.Add(result, 0, 0);
 
         instruction.Dock = DockStyle.Fill;
-        layout.Controls.Add(instruction, 0, 0);
-        layout.SetColumnSpan(instruction, 2);
-        layout.Controls.Add(new Label { Text = "原文（選択するとその範囲だけ編集）", AutoSize = true }, 0, 1);
-        var resultHeader = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-        resultHeader.Controls.AddRange([new Label { Text = "編集後（編集可）", AutoSize = true }, useResult]);
-        layout.Controls.Add(resultHeader, 1, 1);
+        instruction.Height = instruction.Font.Height * 4 + 8;
+        instruction.Margin = new Padding(3, 8, 3, 3);
+        instruction.Text = restored?.Instruction ?? "";
+        layout.Controls.Add(instruction, 0, 1);
 
-        foreach (var box in new[] { source, result })
-        {
-            box.Dock = DockStyle.Fill;
-            box.ScrollBars = ScrollBars.Both;
-            box.WordWrap = false;
-        }
-        layout.Controls.Add(source, 0, 2);
-        layout.Controls.Add(result, 1, 2);
-
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-        actions.Controls.AddRange([edit, proofread, markdown, runSavedInstruction, cancel, undo, redo, compare, markdownPreview, copy, status]);
-        layout.Controls.Add(actions, 0, 3);
-        layout.SetColumnSpan(actions, 2);
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+        copy.Margin = new Padding(12, 2, 2, 2);
+        undo.Margin = new Padding(12, 2, 2, 2);
+        actions.Controls.AddRange([edit, proofread, markdown, runSavedInstruction, cancel, undo, redo,
+            versions, compare, markdownPreview, copy, status]);
+        layout.Controls.Add(actions, 0, 2);
         Controls.Add(layout);
+        versions.Click += (_, _) => ShowVersions();
+        UpdateResultActions();
 
-        source.Text = clipboardText;
-        if (restored is not null)
-        {
-            instruction.Text = restored.Instruction;
-            result.Text = restored.Result;
-            UpdateResultActions();
-        }
         Disposed += (_, _) =>
         {
             lifetime.Cancel();
             lifetime.Dispose();
+            versionMenu?.Dispose();
         };
         edit.Click += async (_, _) => await RunEditAsync(instruction.Text);
+        edit.SetDescription("AI編集 (Ctrl+Enter)");
         proofread.Click += async (_, _) => await RunEditAsync(ProofreadInstruction);
         runSavedInstruction.Click += async (_, _) => await RunEditAsync(savedInstruction);
         markdown.Click += async (_, _) => await RunEditAsync(MarkdownInstruction);
@@ -798,6 +818,14 @@ internal sealed class TextItemView : UserControl
         undo.Click += (_, _) => NavigateHistory(redoEdit: false);
         redo.Click += (_, _) => NavigateHistory(redoEdit: true);
         result.KeyDown += OnResultKeyDown;
+        instruction.KeyDown += async (_, e) =>
+        {
+            if (e.KeyData == (Keys.Control | Keys.Enter) && edit.Enabled)
+            {
+                e.SuppressKeyPress = true;
+                await RunEditAsync(instruction.Text);
+            }
+        };
         instruction.TextChanged += (_, _) => WorkspaceChanged?.Invoke();
         result.TextChanged += (_, _) =>
         {
@@ -816,6 +844,7 @@ internal sealed class TextItemView : UserControl
     {
         savedInstruction = value;
         runSavedInstruction.AccessibleDescription = value;
+        runSavedInstruction.SetDescription(value.Length > 0 ? $"定型指示で編集: {value}" : "定型指示で編集");
         runSavedInstruction.Visible = value.Length > 0;
     }
 
@@ -828,11 +857,10 @@ internal sealed class TextItemView : UserControl
         }
 
         RecordPendingManualEdit();
-        var target = useResult.Checked && history.Current.HasResult ? result : source;
         TextEditScope scope;
         try
         {
-            scope = TextEditScope.Capture(target.Text, target.SelectionStart, target.SelectionLength, target.SelectedText);
+            scope = TextEditScope.Capture(result.Text, result.SelectionStart, result.SelectionLength, result.SelectedText);
         }
         catch (ArgumentException ex)
         {
@@ -846,8 +874,7 @@ internal sealed class TextItemView : UserControl
         cancel.Visible = cancel.Enabled = true;
         edit.Enabled = proofread.Enabled = markdown.Enabled = runSavedInstruction.Enabled = result.Enabled = false;
         UpdateResultActions();
-        status.Text = scope.IsSelection ? "選択範囲を編集中…"
-            : target == result ? "編集結果を編集中…" : "原文全体を編集中…";
+        status.Text = scope.IsSelection ? "選択範囲を編集中…" : "本文を編集中…";
         string? edited = null;
         string? error = null;
         try
@@ -875,7 +902,9 @@ internal sealed class TextItemView : UserControl
                 else if (edited is not null)
                 {
                     // A completed request records one state, even if multiple patches were applied.
-                    history.Record(new TextEditState(scope.ComposeResult(edited), true));
+                    var editedText = scope.ComposeResult(edited);
+                    RecordVersion(editedText);
+                    history.Record(new TextEditState(editedText, true));
                     RestoreResult();
                     WorkspaceChanged?.Invoke();
                     status.Text = edited == scope.Input ? "変更なし"
@@ -907,9 +936,9 @@ internal sealed class TextItemView : UserControl
     {
         undo.Enabled = result.Enabled && history.CanUndo;
         redo.Enabled = result.Enabled && history.CanRedo;
-        compare.Enabled = copy.Enabled = useResult.Enabled = result.Enabled && history.Current.HasResult;
-        if (!history.Current.HasResult)
-            useResult.Checked = false;
+        compare.Enabled = result.Enabled && !string.Equals(result.Text, original, StringComparison.Ordinal);
+        copy.Enabled = result.Enabled;
+        versions.Enabled = result.Enabled && (aiVersions is { Length: > 0 } || compare.Enabled);
     }
 
     private void OnResultKeyDown(object? sender, KeyEventArgs e)
@@ -954,17 +983,66 @@ internal sealed class TextItemView : UserControl
         }
     }
 
+    private void RecordVersion(string text)
+    {
+        var previous = aiVersions ?? [];
+        var number = previous.Length == 0 ? 1 : previous[^1].Number + 1;
+        var start = previous.Length;
+        long characters = text.Length;
+        // Bound the saved history while always retaining the latest AI result.
+        while (start > 0 && previous.Length - start < 15 &&
+               characters + previous[start - 1].Text.Length <= 2_000_000)
+            characters += previous[--start].Text.Length;
+
+        aiVersions = [.. previous.AsSpan(start), new AiVersion(number, text)];
+    }
+
+    private void ShowVersions()
+    {
+        RecordPendingManualEdit();
+        var menu = versionMenu ??= new ContextMenuStrip();
+        versions.ContextMenuStrip = menu;
+        while (menu.Items.Count > 0)
+        {
+            var oldItem = menu.Items[0];
+            menu.Items.RemoveAt(0);
+            oldItem.Dispose();
+        }
+
+        if (aiVersions is not null)
+            for (var i = aiVersions.Length - 1; i >= 0; i--)
+            {
+                var version = aiVersions[i];
+                AddVersionItem(menu, $"AI編集 {version.Number}", version.Text);
+            }
+        AddVersionItem(menu, "取り込んだ原文", original);
+        menu.Show(versions, new Point(0, versions.Height));
+    }
+
+    private void AddVersionItem(ContextMenuStrip menu, string label, string text)
+    {
+        var item = new ToolStripMenuItem(label) { Checked = text == result.Text };
+        item.Click += (_, _) =>
+        {
+            history.Record(new TextEditState(text, true));
+            RestoreResult();
+            UpdateResultActions();
+            WorkspaceChanged?.Invoke();
+            status.Text = $"{label}に戻しました";
+        };
+        menu.Items.Add(item);
+    }
+
     private void ShowMarkdown()
     {
         RecordPendingManualEdit();
-        var content = history.Current.HasResult ? result.Text : source.Text;
-        using var preview = new MarkdownPreview(content, FindForm() is PreviewForm { DarkMode: true });
+        using var preview = new MarkdownPreview(result.Text, FindForm() is PreviewForm { DarkMode: true });
         preview.ShowDialog(this);
     }
 
     private void ShowDiff()
     {
-        var (lines, isCoarse) = TextDiff.Compare(source.Text, result.Text);
+        var (lines, isCoarse) = TextDiff.Compare(original, result.Text);
         if (lines.All(line => line.Kind == DiffKind.Context))
         {
             MessageBox.Show(this, "変更はありません。", "差分", MessageBoxButtons.OK, MessageBoxIcon.Information);
