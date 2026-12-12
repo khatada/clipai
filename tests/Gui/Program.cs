@@ -35,7 +35,12 @@ internal static class Program
         using var window = new PreviewForm((text, _, _) =>
         {
             requests.Add(text);
-            return Task.FromResult(requests.Count == 1 ? "AIで編集した文章" : "文");
+            return Task.FromResult(requests.Count switch
+            {
+                1 => "AIで編集した文章",
+                2 => "文",
+                _ => "# 見出し\n\n**太字**\n\n- 項目\n\n| 列 | 値 |\n| --- | --- |\n| 形式 | Markdown |\n\n[参考](https://example.com)\n\n~~~text\nコード\n~~~"
+            });
         });
         window.Show();
         Application.DoEvents();
@@ -98,6 +103,15 @@ internal static class Program
         Click(firstTextTab, "元に戻す");
         Console.WriteLine("PASS: selected result is refined without changing the original");
 
+        Find<CheckBox>(firstTextTab, box => box.Text == "編集結果を対象にする").Checked = false;
+        Click(firstTextTab, "Markdown化");
+        Equal("元の文章", requests[2], "Markdown conversion input");
+        Equal(true, result.Text.StartsWith("# 見出し", StringComparison.Ordinal), "Markdown source is editable");
+        CheckMarkdownPreview(window, firstTextTab);
+        Click(firstTextTab, "元に戻す");
+        Equal("AIで編集した文章", result.Text, "Undo Markdown conversion");
+        Console.WriteLine("PASS: AI Markdown conversion and local formatted preview");
+
         Clipboard.SetText("別のテキスト");
         Click(window, "クリップボードから追加");
         var secondTextTab = tabs.SelectedTab!;
@@ -111,6 +125,53 @@ internal static class Program
         Console.WriteLine("PASS: shortcut installation, cold import and running-instance image import");
         CheckRecoveryAfterKill();
         Console.WriteLine("PASS: text, draft, image and active tab restored after forced process termination");
+    }
+
+    private static void CheckMarkdownPreview(PreviewForm window, TabPage tab)
+    {
+        Exception? failure = null;
+        var verified = false;
+        window.BeginInvoke((Action)(() =>
+        {
+            var dialog = Application.OpenForms.OfType<MarkdownPreview>().SingleOrDefault();
+            try
+            {
+                if (dialog is null)
+                    throw new InvalidOperationException("The Markdown preview window did not open.");
+
+                var formatted = Find<RichTextBox>(dialog);
+                Equal(true, formatted.ReadOnly, "Markdown preview is read-only");
+                Equal(false, formatted.DetectUrls, "Preview cannot activate links");
+                var heading = formatted.Text.IndexOf("見出し", StringComparison.Ordinal);
+                var bold = formatted.Text.IndexOf("太字", StringComparison.Ordinal);
+                Equal(0, heading, "Heading markup is formatted");
+                Equal(true, bold >= 0 &&
+                    formatted.Text.Contains("• 項目", StringComparison.Ordinal) &&
+                    formatted.Text.Contains("形式  │  Markdown", StringComparison.Ordinal) &&
+                    formatted.Text.Contains("コード", StringComparison.Ordinal) &&
+                    formatted.Text.Contains("参考", StringComparison.Ordinal) &&
+                    !formatted.Text.Contains("https://example.com", StringComparison.Ordinal),
+                    "Preview renders supported Markdown content");
+                formatted.Select(heading, 1);
+                Equal(true, formatted.SelectionFont?.Bold == true &&
+                    formatted.SelectionFont.Size > formatted.Font.Size, "Heading font is larger and bold");
+                formatted.Select(bold, 1);
+                Equal(true, formatted.SelectionFont?.Bold == true, "Strong emphasis is rendered");
+                verified = true;
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                dialog?.Close();
+            }
+        }));
+        Click(tab, "Markdownプレビュー");
+        if (failure is not null)
+            throw new InvalidOperationException("Markdown preview check failed.", failure);
+        Equal(true, verified, "Markdown preview was inspected");
     }
 
     private static void CheckShortcutActivation()
