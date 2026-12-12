@@ -32,6 +32,8 @@ internal static class Program
 
         Clipboard.SetText("元の文章");
         var requests = new List<string>();
+        var imageRequests = new ImageOcrResponseHandler();
+        using var imageClient = new HttpClient(imageRequests);
         using var window = new PreviewForm((text, _, _) =>
         {
             requests.Add(text);
@@ -41,7 +43,7 @@ internal static class Program
                 2 => "文",
                 _ => "# 見出し\n\n**太字**\n\n- 項目\n\n| 列 | 値 |\n| --- | --- |\n| 形式 | Markdown |\n\n[参考](https://example.com)\n\n~~~text\nコード\n~~~"
             });
-        });
+        }, readImageText: (png, settings, token) => ScreenshotOcr.ReadAsync(png, settings, token, imageClient));
         window.Show();
         Application.DoEvents();
 
@@ -127,6 +129,8 @@ internal static class Program
         Click(firstTextTab, "元に戻す");
         Equal("手入力2", result.Text, "Original tab retains its history");
         Console.WriteLine("PASS: manual and AI undo/redo; independent tab histories");
+        CheckConfiguredOcr(window, tabs, imageRequests);
+        Console.WriteLine("PASS: screenshot OCR consent, configured LLM request, editable text tab");
         window.Close();
         CheckLlmRouting();
         Console.WriteLine("PASS: configured endpoint and OpenRouter patch tool round trip");
@@ -208,6 +212,88 @@ internal static class Program
         if (failure is not null)
             throw new InvalidOperationException("Markdown preview check failed.", failure);
         Equal(true, verified, "Markdown preview was inspected");
+    }
+
+    private static void CheckConfiguredOcr(PreviewForm window, TabControl tabs, ImageOcrResponseHandler requests)
+    {
+        EditSettings(window, dialog =>
+        {
+            Find<ComboBox>(dialog).SelectedIndex = (int)LlmProvider.OpenRouter;
+            Find<TextBox>(dialog, box => box.AccessibleName == "API URL").Text = "https://example.invalid/api/v1/responses";
+            Find<TextBox>(dialog, box => box.AccessibleName == "モデル").Text = "test/vision";
+            Find<TextBox>(dialog, box => box.AccessibleName == "APIキー").Text = "ocr-test-key";
+        }, accept: true);
+
+        var imageTab = tabs.TabPages[1];
+        tabs.SelectedTab = imageTab;
+        var before = tabs.TabCount;
+        ApproveOcr(window, imageTab, send: false);
+        Equal(0, requests.Count, "Cancel does not upload the image");
+        Equal(before, tabs.TabCount, "Cancel does not create a tab");
+        ApproveOcr(window, imageTab, send: true);
+        var timer = Stopwatch.StartNew();
+        while (tabs.TabCount == before && timer.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            Application.DoEvents();
+            Thread.Sleep(10);
+        }
+
+        Equal(1, requests.Count, "One request after explicit approval");
+        Equal(before + 1, tabs.TabCount, "OCR opens a text tab");
+        Equal(true, Find<PictureBox>(imageTab).Image is not null, "Original image remains open");
+        var extracted = tabs.SelectedTab!;
+        Equal("抽出された文字", Find<TextBox>(extracted, box => box.Multiline && !box.ReadOnly).Text, "OCR result is editable");
+        Click(extracted, "結果をコピー");
+        Equal("抽出された文字", Clipboard.GetText(), "OCR result can be copied");
+    }
+
+    private static void ApproveOcr(PreviewForm window, TabPage imageTab, bool send)
+    {
+        Exception? failure = null;
+        var verified = false;
+        window.BeginInvoke((Action)(() =>
+        {
+            var dialog = Application.OpenForms.OfType<ImageOcrConsentDialog>().SingleOrDefault();
+            try
+            {
+                if (dialog is null)
+                    throw new InvalidOperationException("The image consent dialog did not open.");
+                Equal(true, Find<Label>(dialog).Text.Contains("https://example.invalid/api/v1/responses", StringComparison.Ordinal),
+                    "Consent shows the actual endpoint");
+                Click(dialog, send ? "送信して文字抽出" : "キャンセル");
+                verified = true;
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+                dialog?.Close();
+            }
+        }));
+
+        Click(imageTab, "AIで文字抽出");
+        if (failure is not null)
+            throw new InvalidOperationException("Image consent check failed.", failure);
+        Equal(true, verified, "Image consent dialog was exercised");
+    }
+
+    private sealed class ImageOcrResponseHandler : HttpMessageHandler
+    {
+        public int Count { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Count++;
+            Equal("https://example.invalid/api/v1/responses", request.RequestUri?.AbsoluteUri, "OCR uses the configured endpoint");
+            Equal("Bearer ocr-test-key", request.Headers.Authorization?.ToString(), "OCR uses the configured API key");
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            Equal("test/vision", body.RootElement.GetProperty("model").GetString(), "OCR uses the configured model");
+            var image = body.RootElement.GetProperty("input")[0].GetProperty("content")[1].GetProperty("image_url").GetString();
+            Equal(true, image?.StartsWith("data:image/png;base64,iVBORw0KGgo", StringComparison.Ordinal) == true, "Submitted image is PNG");
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"抽出された文字"}]}]}""")
+            };
+        }
     }
 
     private static void CheckLlmRouting()
