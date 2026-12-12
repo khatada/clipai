@@ -26,6 +26,11 @@ jobs:
         run: dotnet build tests/ClipAi.Checks.csproj --configuration Release -warnaserror -p:EnableNETAnalyzers=true
       - name: Run automated tests
         run: dotnet run --project tests/ClipAi.Checks.csproj --configuration Release --no-build
+      - name: Build Windows GUI checks
+        run: dotnet build tests/Gui/ClipAi.GuiChecks.csproj --configuration Release -warnaserror
+      - name: Run Windows GUI checks
+        timeout-minutes: 3
+        run: dotnet run --project tests/Gui/ClipAi.GuiChecks.csproj --configuration Release --no-build
 
   build:
     needs: checks
