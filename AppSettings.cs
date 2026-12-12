@@ -1,0 +1,119 @@
+using System.Security.Cryptography;
+using System.Text;
+
+internal enum LlmProvider { OpenAI, OpenRouter, Compatible }
+
+internal sealed record LlmSettings(
+    LlmProvider Provider = LlmProvider.OpenAI, string Url = "", string Model = "", string ApiKey = "")
+{
+    private const string OpenAiUrl = "https://api.openai.com/v1/responses";
+    private const string OpenRouterUrl = "https://openrouter.ai/api/v1/responses";
+
+    public string DefaultUrl => Provider switch
+    {
+        LlmProvider.OpenAI => OpenAiUrl,
+        LlmProvider.OpenRouter => OpenRouterUrl,
+        _ => ""
+    };
+
+    public string DefaultModel => Provider switch
+    {
+        LlmProvider.OpenAI => Environment.GetEnvironmentVariable("OPENAI_MODEL") ?? "gpt-6-luna",
+        LlmProvider.OpenRouter => "openai/gpt-5.2",
+        _ => ""
+    };
+
+    public string ToolType => Provider == LlmProvider.OpenRouter ? "openrouter:apply_patch" : "apply_patch";
+
+    public Uri ResolveUrl()
+    {
+        if (!Uri.TryCreate(Url.Length == 0 ? DefaultUrl : Url, UriKind.Absolute, out var uri) ||
+            uri.Host.Length == 0 || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 ||
+            (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)))
+            throw new InvalidOperationException("Responses APIのURLを入力してください。HTTPS、またはローカルのHTTPが使えます。");
+        return uri;
+    }
+
+    public string ResolveApiKey(Uri url)
+    {
+        if (ApiKey.Length > 0)
+            return ApiKey;
+
+        // Environment credentials are only sent to their original provider.
+        if (Provider == LlmProvider.OpenAI && url == new Uri(OpenAiUrl))
+            return Environment.GetEnvironmentVariable("OPENAI_API_KEY") ?? "";
+        if (Provider == LlmProvider.OpenRouter && url == new Uri(OpenRouterUrl))
+            return Environment.GetEnvironmentVariable("OPENROUTER_API_KEY") ?? "";
+        return "";
+    }
+
+    public bool SameEndpoint(LlmSettings other)
+    {
+        if (Provider != other.Provider)
+            return false;
+        try { return ResolveUrl() == other.ResolveUrl(); }
+        catch (InvalidOperationException) { return false; }
+    }
+}
+
+internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackground = false)
+{
+    public const string FileName = "settings.ini";
+    public LlmSettings Llm { get; init; } = new();
+
+    public static AppSettings? Load(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+
+        var section = "";
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in File.ReadLines(path))
+        {
+            var line = entry.Trim();
+            if (line.StartsWith('[') && line.EndsWith(']'))
+            {
+                section = line[1..^1].Trim();
+                continue;
+            }
+
+            var separator = line.IndexOf('=');
+            if (separator > 0 && !line.StartsWith(';') && !line.StartsWith('#'))
+                values[section + "." + line[..separator].Trim()] = line[(separator + 1)..].Trim();
+        }
+
+        var providerText = values.GetValueOrDefault("LLM.Provider", "");
+        var provider = Enum.TryParse<LlmProvider>(providerText, true, out var parsed) && Enum.IsDefined(parsed)
+            ? parsed : LlmProvider.OpenAI;
+        var encryptedKey = values.GetValueOrDefault("LLM.ApiKeyProtected", "");
+        var key = encryptedKey.Length == 0 ? "" : Encoding.UTF8.GetString(ProtectedData.Unprotect(
+            Convert.FromBase64String(encryptedKey), optionalEntropy: null, DataProtectionScope.CurrentUser));
+
+        return new AppSettings(
+            bool.TryParse(values.GetValueOrDefault("Appearance.DarkMode"), out var dark) && dark,
+            bool.TryParse(values.GetValueOrDefault("Appearance.TransparentBackground"), out var transparent) && transparent)
+        {
+            Llm = new LlmSettings(provider, values.GetValueOrDefault("LLM.Url", ""),
+                values.GetValueOrDefault("LLM.Model", ""), key)
+        };
+    }
+
+    public void Save(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var key = Llm.ApiKey.Length == 0 ? "" : Convert.ToBase64String(ProtectedData.Protect(
+            Encoding.UTF8.GetBytes(Llm.ApiKey), optionalEntropy: null, DataProtectionScope.CurrentUser));
+        var contents = $"""
+            [Appearance]
+            DarkMode={DarkMode.ToString().ToLowerInvariant()}
+            TransparentBackground={TransparentBackground.ToString().ToLowerInvariant()}
+
+            [LLM]
+            Provider={Llm.Provider}
+            Url={Llm.Url}
+            Model={Llm.Model}
+            ApiKeyProtected={key}
+            """;
+        WorkspaceStore.WriteAtomic(path, file => file.Write(Encoding.UTF8.GetBytes(contents + "\n")));
+    }
+}
