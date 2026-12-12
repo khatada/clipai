@@ -28,9 +28,9 @@ internal static class Program
 
         tabs.SelectedTab = firstTextTab;
         var result = Find<TextBox>(firstTextTab, box => box.Multiline && !box.ReadOnly);
-        result.SelectedText = "手入力1";
-        result.SelectAll();
-        result.SelectedText = "手入力2";
+        PasteResult(result, "手入力1");
+        Equal(true, Find<Button>(firstTextTab, button => button.Text == "元に戻す").Enabled, "First manual edit entered history");
+        PasteResult(result, "手入力2");
         CheckDiff(window, firstTextTab);
         Console.WriteLine("PASS: diff dialog shows removed and added text");
 
@@ -114,6 +114,16 @@ internal static class Program
         if (failure is not null)
             throw new InvalidOperationException("Diff window check failed.", failure);
         Equal(true, verified, "Diff dialog was inspected");
+    }
+
+    private static void PasteResult(TextBox editor, string value)
+    {
+        editor.Focus();
+        editor.SelectAll();
+        Clipboard.SetText(value);
+        editor.Paste();
+        Application.DoEvents();
+        Equal(value, editor.Text, "Pasted result text");
     }
 
     private static void Click(Control root, string caption)
