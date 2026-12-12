@@ -150,6 +150,8 @@ internal static class Program
         Console.WriteLine("PASS: configured endpoint and OpenRouter patch tool round trip");
         CheckShortcutActivation();
         Console.WriteLine("PASS: shortcut installation, cold import and running-instance image import");
+        CheckBackgroundWorkspaceSave();
+        Console.WriteLine("PASS: large image auto-save keeps the UI usable and flushes later edits");
         CheckRecoveryAfterKill();
         Console.WriteLine("PASS: text, draft, image and active tab restored after forced process termination");
     }
@@ -452,6 +454,77 @@ internal static class Program
             Thread.Sleep(25);
         }
         throw new InvalidOperationException($"The ClipAI window did not save {count} tabs.");
+    }
+
+    private static void CheckBackgroundWorkspaceSave()
+    {
+        var directory = Directory.CreateTempSubdirectory("clipai-background-save-");
+        try
+        {
+            using var started = new ManualResetEventSlim();
+            using var releaseWriter = new ManualResetEventSlim();
+            var writes = 0;
+            Clipboard.SetText("保存の原文");
+            using (var window = new PreviewForm(workspaceDirectory: directory.FullName, beforeWorkspaceSave: () =>
+            {
+                if (Interlocked.Increment(ref writes) != 1)
+                    return;
+
+                started.Set();
+                if (!releaseWriter.Wait(TimeSpan.FromSeconds(10)))
+                    throw new IOException("The test could not resume the workspace writer.");
+            }))
+            {
+                try
+                {
+                    window.Show();
+                    Application.DoEvents();
+                    var tabs = Find<TabControl>(window);
+                    var textTab = tabs.SelectedTab!;
+                    using (var image = new Bitmap(3840, 2160))
+                    {
+                        image.SetPixel(3, 4, Color.DarkOrange);
+                        Clipboard.SetImage(image);
+                        Click(window, "クリップボードから追加");
+                    }
+
+                    WaitForUi(() => started.IsSet);
+                    var editor = Find<TextBox>(textTab, box => box.Multiline && !box.ReadOnly);
+                    tabs.SelectedTab = textTab;
+                    PasteResult(editor, "保存処理中の編集");
+                    Equal(1, Volatile.Read(ref writes), "Only one writer is active");
+                    releaseWriter.Set();
+
+                    var path = Path.Combine(directory.FullName, WorkspaceStore.SnapshotFileName);
+                    WaitForUi(() =>
+                    {
+                        if (!File.Exists(path))
+                            return false;
+                        using var snapshotFile = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        var snapshot = JsonSerializer.Deserialize<WorkspaceSnapshot>(snapshotFile);
+                        return snapshot?.Items[0].Result == "保存処理中の編集";
+                    });
+
+                    PasteResult(editor, "閉じる直前の編集");
+                    window.Close();
+                }
+                finally
+                {
+                    releaseWriter.Set();
+                }
+            }
+
+            using var store = new WorkspaceStore(directory.FullName);
+            var saved = store.Load() ?? throw new InvalidOperationException("Missing saved workspace.");
+            Equal("閉じる直前の編集", saved.Items[0].Result, "Normal close commits the latest draft");
+            using var restored = store.LoadImage(saved.Items[1].ImageId!.Value);
+            Equal(new Size(3840, 2160), restored.Size, "Large screenshot retains its original size");
+            Equal(Color.DarkOrange.ToArgb(), restored.GetPixel(3, 4).ToArgb(), "Saved image preserves its pixels");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     private static void CheckRecoveryAfterKill()
