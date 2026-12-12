@@ -142,10 +142,7 @@ internal sealed class PreviewForm : Form
                 {
                     Control view = item.ImageId is { } id
                         ? new ImageItemView(workspace.LoadImage(id), id)
-                        : new TextItemView(item.Source!, editText)
-                        {
-                            RestoredWorkspaceItem = item
-                        };
+                        : new TextItemView(item.Source!, editText, item);
                     restored.Add((item.Title, view));
                 }
 
@@ -273,30 +270,23 @@ internal sealed class TextItemView : UserControl
     private readonly Button copy = new() { Text = "結果をコピー", AutoSize = true, Enabled = false };
     private readonly Label status = new() { AutoSize = true };
     private readonly CancellationTokenSource lifetime = new();
-    private TextEditHistory history = new();
+    private readonly TextEditHistory history;
     private readonly Func<string, string, CancellationToken, Task<string>> editText;
     private bool restoringResult;
     private bool pendingManualEdit;
 
     public event Action? WorkspaceChanged;
 
-    public WorkspaceItem RestoredWorkspaceItem
-    {
-        init
-        {
-            instruction.Text = value.Instruction;
-            history = new TextEditHistory(new TextEditState(value.Result, value.HasResult));
-            RestoreResult();
-            UpdateResultActions();
-        }
-    }
-
     public WorkspaceItem CaptureWorkspaceItem(string title) =>
         new(title, source.Text, instruction.Text, result.Text, history.Current.HasResult || pendingManualEdit, null);
 
-    public TextItemView(string clipboardText, Func<string, string, CancellationToken, Task<string>>? editText = null)
+    public TextItemView(string clipboardText, Func<string, string, CancellationToken, Task<string>>? editText = null,
+        WorkspaceItem? restored = null)
     {
         this.editText = editText ?? PatchAgent.EditAsync;
+        history = restored is null
+            ? new TextEditHistory()
+            : new TextEditHistory(new TextEditState(restored.Result, restored.HasResult));
         Dock = DockStyle.Fill;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 2 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -328,6 +318,12 @@ internal sealed class TextItemView : UserControl
         Controls.Add(layout);
 
         source.Text = clipboardText;
+        if (restored is not null)
+        {
+            instruction.Text = restored.Instruction;
+            result.Text = restored.Result;
+            UpdateResultActions();
+        }
         Disposed += (_, _) =>
         {
             lifetime.Cancel();
