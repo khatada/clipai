@@ -12,13 +12,10 @@ internal static class Program
 
 internal sealed class PreviewForm : Form
 {
-    private readonly TextBox source = new() { Multiline = true, ReadOnly = true };
-    private readonly TextBox result = new() { Multiline = true, AcceptsReturn = true, AcceptsTab = true };
-    private readonly TextBox instruction = new() { PlaceholderText = "例：誤字脱字を直す" };
-    private readonly Button edit = new() { Text = "AI編集", AutoSize = true };
-    private readonly Button copy = new() { Text = "結果をコピー", AutoSize = true, Enabled = false };
-    private readonly Label status = new() { AutoSize = true };
-    private readonly CancellationTokenSource lifetime = new();
+    private readonly TabControl tabs = new() { Dock = DockStyle.Fill };
+    private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
+    private readonly Button closeItem = new() { Text = "タブを閉じる", AutoSize = true, Enabled = false };
+    private int nextItemNumber = 1;
 
     public PreviewForm()
     {
@@ -28,6 +25,68 @@ internal sealed class PreviewForm : Form
         MinimumSize = new Size(570, 320);
         StartPosition = FormStartPosition.CenterScreen;
 
+        var addItem = new Button { Text = "クリップボードから追加", AutoSize = true };
+        var tools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false };
+        tools.Controls.AddRange([addItem, closeItem, status]);
+        Controls.Add(tabs);
+        Controls.Add(tools);
+
+        Shown += (_, _) => AddClipboardItem();
+        addItem.Click += (_, _) => AddClipboardItem();
+        closeItem.Click += (_, _) =>
+        {
+            var selected = tabs.SelectedTab;
+            if (selected is null)
+                return;
+
+            tabs.TabPages.Remove(selected);
+            selected.Dispose();
+            closeItem.Enabled = tabs.TabCount > 0;
+            status.Text = tabs.TabCount == 0 ? "テキストをコピーして追加してください" : "";
+        };
+    }
+
+    private void AddClipboardItem()
+    {
+        string clipboardText;
+        try
+        {
+            clipboardText = Clipboard.GetText(TextDataFormat.UnicodeText);
+        }
+        catch (ExternalException)
+        {
+            status.Text = "クリップボードを読み込めませんでした";
+            return;
+        }
+
+        if (clipboardText.Length == 0)
+        {
+            status.Text = "クリップボードにテキストがありません";
+            return;
+        }
+
+        var item = new TabPage($"テキスト {nextItemNumber++}");
+        item.Controls.Add(new TextItemView(clipboardText));
+        tabs.TabPages.Add(item);
+        tabs.SelectedTab = item;
+        closeItem.Enabled = true;
+        status.Text = "";
+    }
+}
+
+internal sealed class TextItemView : UserControl
+{
+    private readonly TextBox source = new() { Multiline = true, ReadOnly = true };
+    private readonly TextBox result = new() { Multiline = true, AcceptsReturn = true, AcceptsTab = true };
+    private readonly TextBox instruction = new() { PlaceholderText = "例：誤字脱字を直す" };
+    private readonly Button edit = new() { Text = "AI編集", AutoSize = true };
+    private readonly Button copy = new() { Text = "結果をコピー", AutoSize = true, Enabled = false };
+    private readonly Label status = new() { AutoSize = true };
+    private readonly CancellationTokenSource lifetime = new();
+
+    public TextItemView(string clipboardText)
+    {
+        Dock = DockStyle.Fill;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 2 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -57,25 +116,14 @@ internal sealed class PreviewForm : Form
         layout.SetColumnSpan(actions, 2);
         Controls.Add(layout);
 
-        Shown += (_, _) => ReadClipboard();
-        FormClosed += (_, _) => lifetime.Cancel();
+        source.Text = clipboardText;
+        Disposed += (_, _) =>
+        {
+            lifetime.Cancel();
+            lifetime.Dispose();
+        };
         edit.Click += async (_, _) => await RunEditAsync();
         copy.Click += (_, _) => CopyResult();
-    }
-
-    private void ReadClipboard()
-    {
-        try
-        {
-            source.Text = Clipboard.GetText(TextDataFormat.UnicodeText);
-            edit.Enabled = source.Text.Length != 0;
-            status.Text = edit.Enabled ? "クリップボードから読み込みました" : "テキストをコピーしてから起動してください";
-        }
-        catch (ExternalException)
-        {
-            edit.Enabled = false;
-            status.Text = "クリップボードを読み込めませんでした";
-        }
     }
 
     private async Task RunEditAsync()
@@ -86,8 +134,8 @@ internal sealed class PreviewForm : Form
             return;
         }
 
+        var hadResult = copy.Enabled;
         edit.Enabled = copy.Enabled = result.Enabled = false;
-        result.Clear();
         status.Text = "編集中…";
         try
         {
@@ -101,9 +149,10 @@ internal sealed class PreviewForm : Form
         catch (Exception ex) when (!lifetime.IsCancellationRequested)
         {
             status.Text = "編集に失敗しました";
-            MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            copy.Enabled = hadResult;
+            MessageBox.Show(this, ex.Message, "ClipAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception) when (lifetime.IsCancellationRequested) { }
         finally
         {
             if (!IsDisposed && !lifetime.IsCancellationRequested)
