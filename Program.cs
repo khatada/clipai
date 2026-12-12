@@ -92,6 +92,7 @@ internal sealed class PreviewForm : Form
     private HashSet<Guid> savedImages = [];
     private HashSet<Guid> savingImageIds = [];
     private bool workspaceReady;
+    private bool loadingRestoredImage;
     private bool workspaceDirty;
     private int nextItemNumber = 1;
 
@@ -120,14 +121,19 @@ internal sealed class PreviewForm : Form
         Controls.Add(tabs);
         Controls.Add(tools);
 
-        Shown += (_, _) =>
+        Shown += async (_, _) =>
         {
             LoadAppearance();
             if (!RestoreWorkspace(workspaceDirectory) || importOnStartup)
                 AddClipboardItem();
             ApplyAppearance();
+            await LoadSelectedImageAsync();
         };
-        tabs.SelectedIndexChanged += (_, _) => ScheduleWorkspaceSave();
+        tabs.SelectedIndexChanged += async (_, _) =>
+        {
+            ScheduleWorkspaceSave();
+            await LoadSelectedImageAsync();
+        };
         saveTimer.Tick += async (_, _) => await SaveInBackgroundAsync();
         FormClosing += (_, _) => FlushWorkspace();
         Disposed += (_, _) =>
@@ -310,19 +316,21 @@ internal sealed class PreviewForm : Form
         ScheduleWorkspaceSave();
     }
 
-    private void AttachItem(string title, Control view)
+    private void AttachItem(string title, Control? view, WorkspaceItem? deferredImage = null, bool select = true)
     {
         if (view is TextItemView textView)
             textView.WorkspaceChanged += ScheduleWorkspaceSave;
-        var item = new TabPage(title);
-        item.Controls.Add(view);
+        var item = new TabPage(title) { Tag = deferredImage };
+        if (view is not null)
+            item.Controls.Add(view);
         if (DarkMode)
         {
             item.UseVisualStyleBackColor = false;
             WindowAppearance.ApplyPalette(item, dark: true);
         }
         tabs.TabPages.Add(item);
-        tabs.SelectedTab = item;
+        if (select)
+            tabs.SelectedTab = item;
         closeItem.Enabled = true;
         status.Text = "";
     }
@@ -332,7 +340,7 @@ internal sealed class PreviewForm : Form
         if (directory is null)
             return false;
 
-        var restored = new List<(string Title, Control View)>();
+        var restored = new List<(WorkspaceItem Item, Control? View)>();
         try
         {
             workspace = new WorkspaceStore(directory);
@@ -341,10 +349,8 @@ internal sealed class PreviewForm : Form
             {
                 foreach (var item in snapshot.Items)
                 {
-                    Control view = item.ImageId is { } id
-                        ? CreateImageView(workspace.LoadImage(id), id)
-                        : new TextItemView(item.Source!, editText, item);
-                    restored.Add((item.Title, view));
+                    var view = item.ImageId is null ? new TextItemView(item.Source!, editText, item) : null;
+                    restored.Add((item, view));
                 }
 
                 if (migrateAppearance)
@@ -354,8 +360,8 @@ internal sealed class PreviewForm : Form
                 }
                 savedImages = snapshot.Items.Select(item => item.ImageId).OfType<Guid>().ToHashSet();
                 nextItemNumber = snapshot.NextItemNumber;
-                foreach (var (title, view) in restored)
-                    AttachItem(title, view);
+                foreach (var (item, view) in restored)
+                    AttachItem(item.Title, view, item.ImageId.HasValue ? item : null, select: false);
 
                 if (tabs.TabCount > 0)
                     tabs.SelectedIndex = Math.Clamp(snapshot.SelectedIndex, 0, tabs.TabCount - 1);
@@ -367,11 +373,64 @@ internal sealed class PreviewForm : Form
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or ExternalException)
         {
             foreach (var (_, view) in restored)
-                view.Dispose();
+                view?.Dispose();
             workspace?.Dispose();
             workspace = null;
             ShowSaveStatus("作業を復元できません。自動保存は停止中です。");
             return false;
+        }
+    }
+
+    private async Task LoadSelectedImageAsync()
+    {
+        if (!workspaceReady || loadingRestoredImage || workspace is not { } store ||
+            tabs.SelectedTab is not { } tab || tab.Controls.Count != 0 ||
+            tab.Tag is not WorkspaceItem { ImageId: { } id })
+            return;
+
+        var loading = new Label
+        {
+            Dock = DockStyle.Fill,
+            Text = "画像を読み込み中…",
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        WindowAppearance.ApplyPalette(loading, DarkMode);
+        tab.Controls.Add(loading);
+
+        // Only one restored image is decoded at a time, even when tabs are switched rapidly.
+        loadingRestoredImage = true;
+        Bitmap? image = null;
+        try
+        {
+            try { image = await Task.Run(() => store.LoadImage(id)).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or ExternalException) { }
+
+            await InvokeAsync(() =>
+            {
+                loadingRestoredImage = false;
+                if (!tab.IsDisposed)
+                {
+                    if (image is null)
+                        loading.Text = "保存された画像を復元できませんでした";
+                    else
+                    {
+                        tab.Controls.Remove(loading);
+                        loading.Dispose();
+                        var view = CreateImageView(image, id);
+                        image = null; // Ownership now belongs to the tab.
+                        if (DarkMode)
+                            WindowAppearance.ApplyPalette(view, dark: true);
+                        tab.Controls.Add(view);
+                    }
+                }
+
+                _ = LoadSelectedImageAsync();
+            });
+        }
+        catch (InvalidOperationException) when (IsDisposed || Disposing || !IsHandleCreated) { }
+        finally
+        {
+            image?.Dispose();
         }
     }
 
@@ -429,15 +488,18 @@ internal sealed class PreviewForm : Form
         {
             foreach (TabPage tab in tabs.TabPages)
             {
-                if (tab.Controls[0] is ImageItemView image)
+                var view = tab.Controls.Count > 0 ? tab.Controls[0] : null;
+                if (view is ImageItemView image)
                 {
                     // The writer owns these copies. The live image can still be painted or closed.
                     if (!savedImages.Contains(image.Id))
                         images.Add((image.Id, (Image)image.Image.Clone()));
                     items.Add(new WorkspaceItem(tab.Text, null, "", "", false, image.Id));
                 }
-                else if (tab.Controls[0] is TextItemView text)
+                else if (view is TextItemView text)
                     items.Add(text.CaptureWorkspaceItem(tab.Text));
+                else if (tab.Tag is WorkspaceItem deferredImage)
+                    items.Add(deferredImage with { Title = tab.Text });
             }
         }
         catch (Exception ex) when (ex is ExternalException or ArgumentException)
