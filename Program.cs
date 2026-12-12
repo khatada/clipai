@@ -437,7 +437,15 @@ internal sealed class ImageItemView : UserControl
         var status = new Label { Text = dimensions, AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
         var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = false };
         var ocr = new Button { Text = "AIで文字抽出", AutoSize = true };
-        actions.Controls.AddRange([copy, ocr, status]);
+        var cancel = new Button { Text = "処理を中止", AutoSize = true, Visible = false };
+        CancellationTokenSource? activeRequest = null;
+        cancel.Click += (_, _) =>
+        {
+            cancel.Enabled = false;
+            status.Text = "中止しています…";
+            activeRequest?.Cancel();
+        };
+        actions.Controls.AddRange([copy, ocr, cancel, status]);
         Controls.Add(preview);
         Controls.Add(actions);
 
@@ -470,8 +478,12 @@ internal sealed class ImageItemView : UserControl
             if (consent.ShowDialog(this) != DialogResult.OK)
                 return;
 
-            var token = lifetime.Token;
+            var lifetimeToken = lifetime.Token;
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken);
+            activeRequest = request;
+            var token = request.Token;
             ocr.Enabled = false;
+            cancel.Visible = cancel.Enabled = true;
             status.Text = "AIで文字を抽出中…";
             string? extracted = null;
             string message;
@@ -489,7 +501,10 @@ internal sealed class ImageItemView : UserControl
                 extracted = string.IsNullOrWhiteSpace(text) ? null : text;
                 message = extracted is null ? "読み取れる文字がありませんでした" : "抽出テキストを開きました";
             }
-            catch (Exception) when (token.IsCancellationRequested) { return; }
+            catch (Exception) when (token.IsCancellationRequested)
+            {
+                message = "文字抽出を中止しました";
+            }
             catch (HttpRequestException)
             {
                 message = "設定済みのLLM APIに接続できませんでした。";
@@ -503,15 +518,23 @@ internal sealed class ImageItemView : UserControl
             {
                 await InvokeAsync(() =>
                 {
-                    if (token.IsCancellationRequested || IsDisposed)
+                    if (lifetimeToken.IsCancellationRequested || IsDisposed)
                         return;
-                    if (extracted is not null)
-                        showText(extracted);
-                    status.Text = message;
+
+                    activeRequest = null;
+                    cancel.Visible = false;
                     ocr.Enabled = true;
-                }, token);
+                    if (token.IsCancellationRequested)
+                        status.Text = "文字抽出を中止しました";
+                    else
+                    {
+                        if (extracted is not null)
+                            showText(extracted);
+                        status.Text = message;
+                    }
+                }, lifetimeToken);
             }
-            catch (Exception) when (token.IsCancellationRequested || IsDisposed) { }
+            catch (Exception) when (lifetimeToken.IsCancellationRequested || IsDisposed) { }
         };
         Disposed += (_, _) =>
         {
@@ -535,6 +558,7 @@ internal sealed class TextItemView : UserControl
     private readonly Button edit = new() { Text = "AI編集", AutoSize = true };
     private readonly Button proofread = new() { Text = "誤字・脱字を修正", AutoSize = true };
     private readonly Button markdown = new() { Text = "Markdown化", AutoSize = true };
+    private readonly Button cancel = new() { Text = "処理を中止", AutoSize = true, Visible = false };
     private readonly Button markdownPreview = new() { Text = "Markdownプレビュー", AutoSize = true };
     private readonly Button undo = new() { Text = "元に戻す", AutoSize = true, Enabled = false };
     private readonly Button redo = new() { Text = "やり直す", AutoSize = true, Enabled = false };
@@ -542,6 +566,7 @@ internal sealed class TextItemView : UserControl
     private readonly Button copy = new() { Text = "結果をコピー", AutoSize = true, Enabled = false };
     private readonly Label status = new() { AutoSize = true };
     private readonly CancellationTokenSource lifetime = new();
+    private CancellationTokenSource? activeRequest;
     private readonly TextEditHistory history;
     private readonly Func<string, string, CancellationToken, Task<string>> editText;
     private bool restoringResult;
@@ -586,7 +611,7 @@ internal sealed class TextItemView : UserControl
         layout.Controls.Add(result, 1, 2);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-        actions.Controls.AddRange([edit, proofread, markdown, undo, redo, compare, markdownPreview, copy, status]);
+        actions.Controls.AddRange([edit, proofread, markdown, cancel, undo, redo, compare, markdownPreview, copy, status]);
         layout.Controls.Add(actions, 0, 3);
         layout.SetColumnSpan(actions, 2);
         Controls.Add(layout);
@@ -607,6 +632,12 @@ internal sealed class TextItemView : UserControl
         proofread.Click += async (_, _) => await RunEditAsync(ProofreadInstruction);
         markdown.Click += async (_, _) => await RunEditAsync(MarkdownInstruction);
         markdownPreview.Click += (_, _) => ShowMarkdown();
+        cancel.Click += (_, _) =>
+        {
+            cancel.Enabled = false;
+            status.Text = "中止しています…";
+            activeRequest?.Cancel();
+        };
         compare.Click += (_, _) => ShowDiff();
         undo.Click += (_, _) => NavigateHistory(redoEdit: false);
         redo.Click += (_, _) => NavigateHistory(redoEdit: true);
@@ -646,36 +677,56 @@ internal sealed class TextItemView : UserControl
             return;
         }
 
+        var lifetimeToken = lifetime.Token;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken);
+        activeRequest = request;
+        cancel.Visible = cancel.Enabled = true;
         edit.Enabled = proofread.Enabled = markdown.Enabled = result.Enabled = false;
         UpdateResultActions();
         status.Text = scope.IsSelection ? "選択範囲を編集中…"
             : target == result ? "編集結果を編集中…" : "原文全体を編集中…";
+        string? edited = null;
+        string? error = null;
         try
         {
-            var edited = await editText(scope.Input, editInstruction, lifetime.Token);
-            if (IsDisposed || lifetime.IsCancellationRequested)
-                return;
-            // PatchAgent returns the entire finished revision, so one request records one state.
-            history.Record(new TextEditState(scope.ComposeResult(edited), true));
-            RestoreResult();
-            WorkspaceChanged?.Invoke();
-            status.Text = edited == scope.Input ? "変更なし"
-                : scope.IsSelection ? "選択範囲を編集しました" : "編集結果を確認してください";
+            edited = await editText(scope.Input, editInstruction, request.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (!lifetime.IsCancellationRequested)
+        catch (Exception) when (request.IsCancellationRequested) { }
+        catch (Exception ex)
         {
-            status.Text = "編集に失敗しました";
-            MessageBox.Show(this, ex.Message, "ClipAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            error = ex.Message;
         }
-        catch (Exception) when (lifetime.IsCancellationRequested) { }
-        finally
+
+        try
         {
-            if (!IsDisposed && !lifetime.IsCancellationRequested)
+            await InvokeAsync(() =>
             {
+                if (lifetimeToken.IsCancellationRequested || IsDisposed)
+                    return;
+
+                activeRequest = null;
+                cancel.Visible = false;
                 edit.Enabled = proofread.Enabled = markdown.Enabled = result.Enabled = true;
+                if (request.IsCancellationRequested)
+                    status.Text = "AI編集を中止しました";
+                else if (edited is not null)
+                {
+                    // A completed request records one state, even if multiple patches were applied.
+                    history.Record(new TextEditState(scope.ComposeResult(edited), true));
+                    RestoreResult();
+                    WorkspaceChanged?.Invoke();
+                    status.Text = edited == scope.Input ? "変更なし"
+                        : scope.IsSelection ? "選択範囲を編集しました" : "編集結果を確認してください";
+                }
+                else
+                    status.Text = "編集に失敗しました";
+
                 UpdateResultActions();
-            }
+                if (!request.IsCancellationRequested && error is not null)
+                    MessageBox.Show(this, error, "ClipAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }, lifetimeToken);
         }
+        catch (Exception) when (lifetimeToken.IsCancellationRequested || IsDisposed) { }
     }
 
     private void RecordPendingManualEdit()

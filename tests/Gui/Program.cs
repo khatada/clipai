@@ -32,10 +32,17 @@ internal static class Program
 
         Clipboard.SetText("元の文章");
         var requests = new List<string>();
+        var delayedText = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken pendingTextToken = default;
         var imageRequests = new ImageOcrResponseHandler();
         using var imageClient = new HttpClient(imageRequests);
-        using var window = new PreviewForm((text, _, _) =>
+        using var window = new PreviewForm((text, instruction, token) =>
         {
+            if (instruction == "中止テスト")
+            {
+                pendingTextToken = token;
+                return delayedText.Task;
+            }
             requests.Add(text);
             return Task.FromResult(requests.Count switch
             {
@@ -129,6 +136,13 @@ internal static class Program
         Click(firstTextTab, "元に戻す");
         Equal("手入力2", result.Text, "Original tab retains its history");
         Console.WriteLine("PASS: manual and AI undo/redo; independent tab histories");
+        Find<TextBox>(firstTextTab, box => !box.Multiline).Text = "中止テスト";
+        Click(firstTextTab, "AI編集");
+        Click(firstTextTab, "処理を中止");
+        Equal(true, pendingTextToken.IsCancellationRequested, "Text cancellation reaches the LLM client");
+        delayedText.SetResult("遅れて届いた結果");
+        WaitForUi(() => Find<Button>(firstTextTab, button => button.Text == "AI編集").Enabled);
+        Equal("手入力2", result.Text, "Canceled text request preserves the result");
         CheckConfiguredOcr(window, tabs, imageRequests);
         Console.WriteLine("PASS: screenshot OCR consent, configured LLM request, editable text tab");
         window.Close();
@@ -245,6 +259,26 @@ internal static class Program
         Equal("抽出された文字", Find<TextBox>(extracted, box => box.Multiline && !box.ReadOnly).Text, "OCR result is editable");
         Click(extracted, "結果をコピー");
         Equal("抽出された文字", Clipboard.GetText(), "OCR result can be copied");
+
+        tabs.SelectedTab = imageTab;
+        ApproveOcr(window, imageTab, send: true);
+        WaitForUi(() => requests.SecondRequest.Task.IsCompleted);
+        Click(imageTab, "処理を中止");
+        Equal(true, requests.SecondRequest.Task.Result.IsCancellationRequested, "OCR cancellation reaches the HTTP client");
+        requests.ReleaseSecondRequest.SetResult(true);
+        WaitForUi(() => Find<Button>(imageTab, button => button.Text == "AIで文字抽出").Enabled);
+        Equal(before + 1, tabs.TabCount, "Canceled OCR creates no late result tab");
+    }
+
+    private static void WaitForUi(Func<bool> condition)
+    {
+        var timer = Stopwatch.StartNew();
+        while (!condition() && timer.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            Application.DoEvents();
+            Thread.Sleep(10);
+        }
+        Equal(true, condition(), "UI operation completed");
     }
 
     private static void ApproveOcr(PreviewForm window, TabPage imageTab, bool send)
@@ -279,6 +313,8 @@ internal static class Program
     private sealed class ImageOcrResponseHandler : HttpMessageHandler
     {
         public int Count { get; private set; }
+        public TaskCompletionSource<CancellationToken> SecondRequest { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> ReleaseSecondRequest { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -289,6 +325,11 @@ internal static class Program
             Equal("test/vision", body.RootElement.GetProperty("model").GetString(), "OCR uses the configured model");
             var image = body.RootElement.GetProperty("input")[0].GetProperty("content")[1].GetProperty("image_url").GetString();
             Equal(true, image?.StartsWith("data:image/png;base64,iVBORw0KGgo", StringComparison.Ordinal) == true, "Submitted image is PNG");
+            if (Count == 2)
+            {
+                SecondRequest.SetResult(token);
+                await ReleaseSecondRequest.Task;
+            }
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
                 Content = new StringContent("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"抽出された文字"}]}]}""")
