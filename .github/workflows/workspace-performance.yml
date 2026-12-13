@@ -1,0 +1,33 @@
+name: Windows workspace performance
+
+on:
+  pull_request:
+    paths:
+      - 'tests/Performance/**'
+      - '.github/workflows/workspace-performance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Collect startup, idle and image-tab measurements
+        shell: pwsh
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: ./tests/Performance/Compare.ps1 -Candidate $env:CANDIDATE_SHA
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-workspace-performance
+          path: performance-results/
+          if-no-files-found: error
