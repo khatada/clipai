@@ -34,7 +34,7 @@ internal static class PerformanceProbe
                 var tabs = Find<TabControl>(window).Single();
                 if (tabs.TabCount != count + 1 || tabs.SelectedIndex != 0)
                     throw new InvalidOperationException("The isolated workspace did not restore its selected text tab.");
-                var editor = Find<TextBox>(tabs.TabPages[0]).Single(box => box.Multiline && !box.ReadOnly);
+                var editor = Find<TextBox>(tabs.TabPages[0]).Single(box => box.Multiline && box.AcceptsTab && !box.ReadOnly);
                 if (editor.Text != Draft || !editor.CanFocus)
                     throw new InvalidOperationException("The synthetic draft is not ready for editing.");
                 window.Update();
@@ -44,6 +44,7 @@ internal static class PerformanceProbe
                 var cpuBefore = process.TotalProcessorTime;
                 var idleClock = Stopwatch.StartNew();
                 await Task.Delay(idle);
+                idleClock.Stop();
                 process.Refresh();
                 var idleCpuMs = (process.TotalProcessorTime - cpuBefore).TotalMilliseconds;
                 var privateMiB = process.PrivateMemorySize64 / 1048576.0;
@@ -112,13 +113,15 @@ internal static class PerformanceProbe
         {
             var id = Guid.NewGuid();
             using var image = new Bitmap(3840, 2160);
-            using var graphics = Graphics.FromImage(image);
-            var bounds = new Rectangle(0, 0, image.Width, image.Height);
-            using var brush = new LinearGradientBrush(bounds, Color.Navy,
-                Color.FromArgb(30 * index, 125, 215), 18f + index);
-            graphics.FillRectangle(brush, bounds);
-            for (var row = 1; row < 25; row++)
-                graphics.FillRectangle(Brushes.WhiteSmoke, 100 + index * 20, row * 80, 500 + row * 48, 18);
+            using (var graphics = Graphics.FromImage(image))
+            {
+                var bounds = new Rectangle(0, 0, image.Width, image.Height);
+                using var brush = new LinearGradientBrush(bounds, Color.Navy,
+                    Color.FromArgb(30 * index, 125, 215), 18f + index);
+                graphics.FillRectangle(brush, bounds);
+                for (var row = 1; row < 25; row++)
+                    graphics.FillRectangle(Brushes.WhiteSmoke, 100 + index * 20, row * 80, 500 + row * 48, 18);
+            }
             images.SaveImage(id, image);
             items.Add(new WorkspaceItem($"Synthetic image {index + 1}", null, "", "", false, id));
         }
