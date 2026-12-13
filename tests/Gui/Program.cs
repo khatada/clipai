@@ -189,6 +189,8 @@ internal static class Program
         CheckShortcutActivation();
         Console.WriteLine("PASS: shortcut installation, cold import and running-instance image import");
         CheckBackgroundWorkspaceSave();
+        CheckTransientWorkspaceSaveFailure();
+        Console.WriteLine("PASS: autosave recovers a failed write without further input");
         Console.WriteLine("PASS: large image auto-save keeps the UI usable and flushes later edits");
         CheckUnopenedImageSurvivesAutosave();
         Console.WriteLine("PASS: saving a text edit preserves an unopened image tab");
@@ -584,6 +586,47 @@ internal static class Program
             using var restored = store.LoadImage(saved.Items[1].ImageId!.Value);
             Equal(new Size(3840, 2160), restored.Size, "Large screenshot retains its original size");
             Equal(Color.DarkOrange.ToArgb(), restored.GetPixel(3, 4).ToArgb(), "Saved image preserves its pixels");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static void CheckTransientWorkspaceSaveFailure()
+    {
+        var directory = Directory.CreateTempSubdirectory("clipai-save-retry-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, WorkspaceStore.SnapshotFileName);
+            using (var store = new WorkspaceStore(directory.FullName))
+                store.Save(new WorkspaceSnapshot(0, 2,
+                    [new WorkspaceItem("テキスト 1", "原文", "", "保存済みの本文", true, null)]));
+
+            var writes = 0;
+            using var window = new PreviewForm(workspaceDirectory: directory.FullName, beforeWorkspaceSave: () =>
+            {
+                if (Interlocked.Increment(ref writes) == 1)
+                    throw new IOException("Temporary write failure before replacing the old snapshot.");
+            });
+            window.Show();
+            Application.DoEvents();
+            var editor = Find<TextBox>(window, box => box.AccessibleName == "本文");
+            PasteResult(editor, "再試行した本文");
+
+            WaitForUi(() => Descendants(window).OfType<Label>()
+                .Any(label => label.Visible && label.Text == "作業を自動保存できませんでした。"));
+            using (var snapshotFile = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                Equal("保存済みの本文", JsonSerializer.Deserialize<WorkspaceSnapshot>(snapshotFile)?.Items[0].Result,
+                    "Failed save preserves the existing snapshot");
+
+            WaitForUi(() =>
+            {
+                using var snapshotFile = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return JsonSerializer.Deserialize<WorkspaceSnapshot>(snapshotFile)?.Items[0].Result == "再試行した本文";
+            });
+            Equal(2, Volatile.Read(ref writes), "The retry saves without another edit or closing the window");
+            window.Close();
         }
         finally
         {
