@@ -35,6 +35,7 @@ internal static class Program
         var requests = new List<string>();
         var delayedText = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken pendingTextToken = default;
+        var failedText = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var imageRequests = new ImageOcrResponseHandler();
         using var imageClient = new HttpClient(imageRequests);
         using var window = new PreviewForm((text, instruction, token) =>
@@ -44,6 +45,8 @@ internal static class Program
                 pendingTextToken = token;
                 return delayedText.Task;
             }
+            if (instruction == "失敗テスト")
+                return failedText.Task;
             if (instruction == "短くする = テスト")
             {
                 Equal("手入力", text, "Saved instruction sends only the selection");
@@ -150,6 +153,26 @@ internal static class Program
         delayedText.SetResult("遅れて届いた結果");
         WaitForUi(() => FindAction(firstTextTab, "AI編集").Enabled);
         Equal("手入力2", result.Text, "Canceled text request preserves the result");
+        Find<TextBox>(firstTextTab, box => box.AccessibleName == "AIへの指示").Text = "失敗テスト";
+        Click(firstTextTab, "AI編集");
+        tabs.SelectedTab = secondTextTab;
+        var otherEditor = Find<TextBox>(secondTextTab, box => box.AccessibleName == "本文");
+        otherEditor.Focus();
+        otherEditor.Select(1, 2);
+        const string error = "LLM API が HTTP 503 を返しました。";
+        failedText.SetException(new InvalidOperationException(error));
+        WaitForUi(() => Descendants(firstTextTab).OfType<Label>()
+            .Any(label => label.Text.Contains(error, StringComparison.Ordinal)));
+        Equal(secondTextTab, tabs.SelectedTab, "Failed edit keeps the active tab");
+        Equal(true, otherEditor.Focused, "Failed edit preserves focus in the other editor");
+        Equal(2, otherEditor.SelectionLength, "Failed edit preserves selection in the other editor");
+        Equal("手入力2", result.Text, "Failed edit preserves its source draft");
+        tabs.SelectedTab = firstTextTab;
+        Equal(true, FindAction(firstTextTab, "AI編集").Enabled, "The failed edit can be retried");
+        Equal(true, Descendants(firstTextTab).OfType<Label>()
+            .Any(label => label.Visible && label.Text.Contains(error, StringComparison.Ordinal)),
+            "The originating tab shows an actionable error");
+        Console.WriteLine("PASS: AI edit failure remains in its tab without interrupting another editor");
         var savedAction = FindAction(firstTextTab, "定型指示で編集");
         Equal(false, savedAction.Visible, "No action before a saved instruction is configured");
         EditSettings(window, dialog =>

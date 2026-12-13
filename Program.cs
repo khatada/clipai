@@ -979,11 +979,9 @@ internal sealed class TextItemView : UserControl
                         : scope.IsSelection ? "選択範囲を編集しました" : "編集結果を確認してください";
                 }
                 else
-                    status.Text = "編集に失敗しました";
+                    status.Text = error is null ? "編集に失敗しました" : $"編集に失敗しました。{error}";
 
                 UpdateResultActions();
-                if (!request.IsCancellationRequested && error is not null)
-                    MessageBox.Show(this, error, "ClipAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }, lifetimeToken);
         }
         catch (Exception) when (lifetimeToken.IsCancellationRequested || IsDisposed) { }
