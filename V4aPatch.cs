@@ -20,7 +20,8 @@ internal static class V4aPatch
             if (header != "@@" && !header.StartsWith("@@ ", StringComparison.Ordinal))
                 throw new FormatException("Expected a V4A hunk starting with @@.");
 
-            if (header.Length > 2)
+            var hasAnchor = header.Length > 2;
+            if (hasAnchor)
                 cursor = Find(lines, [header[3..]], cursor, false) + 1;
 
             var before = new List<string>();
@@ -45,9 +46,13 @@ internal static class V4aPatch
             if (!hasEdit)
                 throw new FormatException("A V4A hunk contains no edits.");
 
-            var start = before.Count == 0 && (lines.Count == 0 || atEnd)
-                ? lines.Count
-                : Find(lines, before, cursor, atEnd);
+            int start;
+            if (before.Count == 0 && (lines.Count == 0 || atEnd))
+                start = lines.Count;
+            else if (before.Count == 0 && hasAnchor)
+                start = cursor;
+            else
+                start = Find(lines, before, cursor, atEnd);
             lines.RemoveRange(start, before.Count);
             lines.InsertRange(start, after);
             cursor = start + after.Count;
