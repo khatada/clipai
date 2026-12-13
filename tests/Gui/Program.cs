@@ -189,9 +189,9 @@ internal static class Program
         CheckShortcutActivation();
         Console.WriteLine("PASS: shortcut installation, cold import and running-instance image import");
         CheckBackgroundWorkspaceSave();
+        Console.WriteLine("PASS: large image auto-save keeps the UI usable and flushes later edits");
         CheckTransientWorkspaceSaveFailure();
         Console.WriteLine("PASS: autosave recovers a failed write without further input");
-        Console.WriteLine("PASS: large image auto-save keeps the UI usable and flushes later edits");
         CheckUnopenedImageSurvivesAutosave();
         Console.WriteLine("PASS: saving a text edit preserves an unopened image tab");
         CheckRecoveryAfterKill();
@@ -625,6 +625,8 @@ internal static class Program
                 using var snapshotFile = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 return JsonSerializer.Deserialize<WorkspaceSnapshot>(snapshotFile)?.Items[0].Result == "再試行した本文";
             });
+            WaitForUi(() => !Descendants(window).OfType<Label>()
+                .Any(label => label.Visible && label.Text == "作業を自動保存できませんでした。"));
             Equal(2, Volatile.Read(ref writes), "The retry saves without another edit or closing the window");
             window.Close();
         }
