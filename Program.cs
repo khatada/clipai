@@ -85,7 +85,9 @@ internal sealed class PreviewForm : Form
     private readonly Func<string, string, CancellationToken, Task<string>> editText;
     private readonly Func<byte[], LlmSettings, CancellationToken, Task<string>> readImageText;
     private readonly Label saveStatus = new() { AutoSize = true, Visible = false, Margin = new Padding(8, 7, 0, 0) };
-    private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 350 };
+    private const int SaveInterval = 350;
+    private const int SaveRetryInterval = 1000;
+    private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = SaveInterval };
     private readonly Action? beforeWorkspaceSave;
     private WorkspaceStore? workspace;
     private Task<bool>? savingWorkspace;
@@ -94,6 +96,7 @@ internal sealed class PreviewForm : Form
     private bool workspaceReady;
     private bool loadingRestoredImage;
     private bool workspaceDirty;
+    private bool canRetrySave;
     private int nextItemNumber = 1;
 
     internal bool DarkMode => appearance.DarkMode;
@@ -504,8 +507,12 @@ internal sealed class PreviewForm : Form
             return;
 
         workspaceDirty = true;
+        canRetrySave = true;
         if (savingWorkspace is null && !saveTimer.Enabled)
+        {
+            saveTimer.Interval = SaveInterval;
             saveTimer.Start();
+        }
     }
 
     private async Task SaveInBackgroundAsync()
@@ -513,7 +520,10 @@ internal sealed class PreviewForm : Form
         saveTimer.Stop();
         var pending = StartWorkspaceSave();
         if (pending is null)
+        {
+            RetryWorkspaceSave();
             return;
+        }
 
         await pending.ConfigureAwait(false);
         try
@@ -527,9 +537,22 @@ internal sealed class PreviewForm : Form
                 CompleteWorkspaceSave(pending);
                 if (changedWhileSaving)
                     ScheduleWorkspaceSave();
+                else
+                    RetryWorkspaceSave();
             });
         }
         catch (InvalidOperationException) when (IsDisposed || Disposing || !IsHandleCreated) { }
+    }
+
+    private void RetryWorkspaceSave()
+    {
+        // One retry per set of changes keeps a persistent failure from causing background churn.
+        if (!workspaceDirty || !canRetrySave)
+            return;
+
+        canRetrySave = false;
+        saveTimer.Interval = SaveRetryInterval;
+        saveTimer.Start();
     }
 
     private void FlushWorkspace()
