@@ -61,6 +61,30 @@ var checks = new Dictionary<string, Action>
     },
 };
 
+checks["inserts after an exact unique V4A anchor"] = () =>
+{
+    var original = "見出し\r\n本文\r\n結論\r\n";
+    var diff = "@@ 見出し\n+概要\n@@ 本文\n+補足\n";
+    Equal("見出し\r\n概要\r\n本文\r\n補足\r\n結論\r\n", V4aPatch.Apply(original, diff));
+    Equal("見出し\r\n本文\r\n結論\r\n追記\r\n",
+        V4aPatch.Apply(original, "@@ 見出し\n+追記\n*** End of File\n"));
+};
+
+checks["rejects insertions without a safe V4A location"] = () =>
+{
+    foreach (var (original, patch) in new[]
+    {
+        ("見出し\n本文\n見出し", "@@ 見出し\n+概要\n"),
+        ("見出し\n本文", "@@ 不明\n+概要\n"),
+        ("見出し\n本文", "@@\n+概要\n")
+    })
+    {
+        try { V4aPatch.Apply(original, patch); }
+        catch (FormatException) { continue; }
+        throw new Exception("An insertion without a safe location was accepted.");
+    }
+};
+
 checks["shows separate additions and removals with unchanged lines between them"] = () =>
 {
     var (lines, coarse) = TextDiff.Compare("先頭\r\n古い\r\n中間\r\n末尾", "先頭\n新しい\n中間\n手直し\n末尾");
