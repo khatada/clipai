@@ -215,6 +215,8 @@ internal static class Program
         Console.WriteLine("PASS: large image auto-save keeps the UI usable and flushes later edits");
         CheckTransientWorkspaceSaveFailure();
         Console.WriteLine("PASS: autosave recovers a failed write without further input");
+        CheckCloseAfterWorkspaceSaveFailure();
+        Console.WriteLine("PASS: refusing to close after a save failure preserves the draft");
         CheckUnopenedImageSurvivesAutosave();
         Console.WriteLine("PASS: saving a text edit preserves an unopened image tab");
         CheckRecoveryAfterKill();
@@ -652,6 +654,51 @@ internal static class Program
                 .Any(label => label.Visible && label.Text == "作業を自動保存できませんでした。"));
             Equal(2, Volatile.Read(ref writes), "The retry saves without another edit or closing the window");
             window.Close();
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static void CheckCloseAfterWorkspaceSaveFailure()
+    {
+        var directory = Directory.CreateTempSubdirectory("clipai-close-save-");
+        try
+        {
+            using (var store = new WorkspaceStore(directory.FullName))
+                store.Save(new WorkspaceSnapshot(0, 2,
+                    [new WorkspaceItem("テキスト 1", "原文", "", "保存済み", true, null)]));
+
+            var fail = 1;
+            var confirmations = 0;
+            using var window = new PreviewForm(workspaceDirectory: directory.FullName, beforeWorkspaceSave: () =>
+            {
+                if (Volatile.Read(ref fail) != 0)
+                    throw new IOException("Temporary write failure during close.");
+            }, confirmCloseWithoutSave: () =>
+            {
+                confirmations++;
+                return false;
+            });
+            window.Show();
+            Application.DoEvents();
+            var editor = Find<TextBox>(window, box => box.AccessibleName == "本文");
+            PasteResult(editor, "閉じる直前の本文");
+            window.Close();
+            Equal(1, confirmations, "A failed flush requires confirmation");
+            Equal(true, window.Visible, "Declining to discard leaves the window open");
+            Equal("閉じる直前の本文", editor.Text, "Failed close preserves the draft");
+            var path = Path.Combine(directory.FullName, WorkspaceStore.SnapshotFileName);
+            Equal("保存済み", JsonSerializer.Deserialize<WorkspaceSnapshot>(File.ReadAllText(path))?.Items[0].Result,
+                "Failed close preserves the last committed snapshot");
+
+            Volatile.Write(ref fail, 0);
+            window.Close();
+            Equal(false, window.Visible, "Closing succeeds when the workspace can be saved");
+            Equal(1, confirmations, "Successful close has no confirmation");
+            Equal("閉じる直前の本文", JsonSerializer.Deserialize<WorkspaceSnapshot>(File.ReadAllText(path))?.Items[0].Result,
+                "The next close commits the retained draft");
         }
         finally
         {
