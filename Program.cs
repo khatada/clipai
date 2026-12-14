@@ -104,7 +104,7 @@ internal sealed class PreviewForm : Form
     public PreviewForm(Func<string, string, CancellationToken, Task<string>>? editText = null,
         string? workspaceDirectory = null, bool importOnStartup = false,
         Func<byte[], LlmSettings, CancellationToken, Task<string>>? readImageText = null,
-        Action? beforeWorkspaceSave = null)
+        Action? beforeWorkspaceSave = null, Func<bool>? confirmCloseWithoutSave = null)
     {
         this.editText = editText ?? ((text, instruction, token) => PatchAgent.EditAsync(text, instruction, appearance.Llm, token));
         this.beforeWorkspaceSave = beforeWorkspaceSave;
@@ -141,7 +141,20 @@ internal sealed class PreviewForm : Form
             await LoadSelectedImageAsync();
         };
         saveTimer.Tick += async (_, _) => await SaveInBackgroundAsync();
-        FormClosing += (_, _) => FlushWorkspace();
+        FormClosing += (_, e) =>
+        {
+            FlushWorkspace();
+            if (e.CloseReason != CloseReason.UserClosing || !workspaceReady || !workspaceDirty)
+                return;
+
+            var discard = confirmCloseWithoutSave?.Invoke() ??
+                MessageBox.Show(this,
+                    "最新の変更を保存できませんでした。ウィンドウを閉じると、最後の保存以降の変更が失われます。閉じますか？",
+                    "ClipAI", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            e.Cancel = !discard;
+            if (e.Cancel)
+                RetryWorkspaceSave();
+        };
         Disposed += (_, _) =>
         {
             saveTimer.Dispose();
