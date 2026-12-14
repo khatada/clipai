@@ -1015,8 +1015,9 @@ internal sealed class TextItemView : UserControl
     {
         undo.Enabled = result.Enabled && history.CanUndo;
         redo.Enabled = result.Enabled && history.CanRedo;
-        compare.Enabled = result.Enabled && !string.Equals(result.Text, original, StringComparison.Ordinal);
-        copy.Enabled = result.Enabled;
+        var text = result.Text;
+        compare.Enabled = result.Enabled && !string.Equals(text, original, StringComparison.Ordinal);
+        copy.Enabled = result.Enabled && text.Length > 0;
         versions.Enabled = result.Enabled && (aiVersions is { Length: > 0 } || compare.Enabled);
     }
 
@@ -1196,12 +1197,13 @@ internal sealed class TextItemView : UserControl
 
     private void CopyResult()
     {
+        var text = result.Text;
+        if (text.Length == 0)
+            return;
+
         try
         {
-            if (result.Text.Length == 0)
-                Clipboard.Clear();
-            else
-                Clipboard.SetText(result.Text, TextDataFormat.UnicodeText);
+            Clipboard.SetText(text, TextDataFormat.UnicodeText);
             status.Text = "結果をコピーしました";
         }
         catch (ExternalException)

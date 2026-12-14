@@ -329,6 +329,24 @@ internal static class Program
         Click(extracted, "結果をコピー");
         Equal("抽出された文字", Clipboard.GetText(), "OCR result can be copied");
 
+        using (var clipboardImage = new Bitmap(2, 2))
+        {
+            clipboardImage.SetPixel(0, 0, Color.DarkOrange);
+            Clipboard.SetImage(clipboardImage);
+            var copy = FindAction(extracted, "結果をコピー");
+            Find<TextBox>(extracted, box => box.AccessibleName == "本文").Clear();
+            Application.DoEvents();
+            Equal(false, copy.Enabled, "Empty text cannot be copied");
+            copy.PerformClick();
+            using var preserved = Clipboard.GetImage() ?? throw new InvalidOperationException("Empty copy cleared the clipboard.");
+            using var pixels = new Bitmap(preserved);
+            Equal(Color.DarkOrange.ToArgb(), pixels.GetPixel(0, 0).ToArgb(), "Empty copy preserves the previous image");
+        }
+
+        Click(extracted, "元に戻す");
+        Click(extracted, "結果をコピー");
+        Equal("抽出された文字", Clipboard.GetText(), "Undo restores the ability to copy");
+
         tabs.SelectedTab = imageTab;
         ApproveOcr(window, imageTab, send: true);
         WaitForUi(() => requests.SecondRequest.Task.IsCompleted);
