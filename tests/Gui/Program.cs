@@ -219,6 +219,8 @@ internal static class Program
         Console.WriteLine("PASS: refusing to close after a save failure preserves the draft");
         CheckUnopenedImageSurvivesAutosave();
         Console.WriteLine("PASS: saving a text edit preserves an unopened image tab");
+        CheckSavedImageLoadRetry();
+        Console.WriteLine("PASS: retrying a failed image restore keeps the tab and original pixels");
         CheckRecoveryAfterKill();
         Console.WriteLine("PASS: text, draft, image and active tab restored after forced process termination");
     }
@@ -783,6 +785,46 @@ internal static class Program
             using var image = reopened.LoadImage(imageId);
             Equal(new Size(3840, 2160), image.Size, "Image dimensions preserved");
             Equal(Color.DarkOrange.ToArgb(), image.GetPixel(3, 4).ToArgb(), "Unopened image data preserved");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static void CheckSavedImageLoadRetry()
+    {
+        var directory = Directory.CreateTempSubdirectory("clipai-image-load-retry-");
+        try
+        {
+            var imageId = Guid.NewGuid();
+            using (var store = new WorkspaceStore(directory.FullName))
+                store.Save(new WorkspaceSnapshot(0, 2,
+                    [new WorkspaceItem("画像 1", null, "", "", false, imageId)]));
+
+            using var window = new PreviewForm(workspaceDirectory: directory.FullName);
+            window.Show();
+            var tabs = Find<TabControl>(window);
+            WaitForUi(() => Descendants(window).OfType<Button>().Any(button => button.Text == "画像を再読み込み"));
+            var imageTab = tabs.SelectedTab!;
+            Equal(1, tabs.TabCount, "A failed load keeps the image tab");
+
+            using (var bitmap = new Bitmap(7, 5))
+            {
+                bitmap.SetPixel(3, 2, Color.DarkOrange);
+                bitmap.Save(Path.Combine(directory.FullName, $"{imageId:N}.png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+            var retry = Find<Button>(imageTab, button => button.Text == "画像を再読み込み");
+            retry.PerformClick();
+            WaitForUi(() => Descendants(imageTab).OfType<PictureBox>().Any(box => box.Image is not null));
+            Equal(imageTab, tabs.SelectedTab, "Retry uses the original tab");
+            Equal(1, tabs.TabCount, "Retry does not create another tab");
+            Click(imageTab, "画像をコピー");
+            using var copied = Clipboard.GetImage() ?? throw new InvalidOperationException("Restored image was not copied.");
+            using var pixels = new Bitmap(copied);
+            Equal(new Size(7, 5), pixels.Size, "Retry preserves the image dimensions");
+            Equal(Color.DarkOrange.ToArgb(), pixels.GetPixel(3, 2).ToArgb(), "Retry preserves the original pixels");
+            window.Close();
         }
         finally
         {
