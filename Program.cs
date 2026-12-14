@@ -490,7 +490,18 @@ internal sealed class PreviewForm : Form
                 if (!tab.IsDisposed)
                 {
                     if (image is null)
+                    {
                         loading.Text = "保存された画像を復元できませんでした";
+                        var retry = new Button { Text = "画像を再読み込み", Dock = DockStyle.Bottom, AutoSize = true };
+                        WindowAppearance.ApplyPalette(retry, DarkMode);
+                        retry.Click += async (_, _) =>
+                        {
+                            retry.Dispose();
+                            loading.Dispose();
+                            await LoadSelectedImageAsync();
+                        };
+                        tab.Controls.Add(retry);
+                    }
                     else
                     {
                         tab.Controls.Remove(loading);
