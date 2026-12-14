@@ -437,9 +437,21 @@ internal static class Program
         var edited = Task.Run(() => PatchAgent.EditAsync("原文", "編集", settings, CancellationToken.None, client))
             .GetAwaiter().GetResult();
         Equal("完了", edited, "Configured provider applied its V4A edit");
+
+        using var mixedClient = new HttpClient(new PatchResponseHandler(mixedFailure: true));
+        try
+        {
+            Task.Run(() => PatchAgent.EditAsync("原文", "編集", settings, CancellationToken.None, mixedClient))
+                .GetAwaiter().GetResult();
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("V4A context did not match", StringComparison.Ordinal))
+        {
+            return;
+        }
+        throw new InvalidOperationException("An unresolved patch failure allowed a partial edit to be returned.");
     }
 
-    private sealed class PatchResponseHandler : HttpMessageHandler
+    private sealed class PatchResponseHandler(bool mixedFailure = false) : HttpMessageHandler
     {
         private int calls;
 
@@ -454,12 +466,23 @@ internal static class Program
             calls++;
             if (calls == 2)
             {
-                Equal(3, input.GetArrayLength(), "Stateless replay contains the original, patch call and tool output");
-                Equal("apply_patch_call_output", input[2].GetProperty("type").GetString(), "Patch result sent back");
-                Equal("completed", input[2].GetProperty("status").GetString(), "Patch applied successfully");
+                Equal(mixedFailure ? 5 : 3, input.GetArrayLength(), "Stateless replay contains original, calls and outputs");
+                var last = input[input.GetArrayLength() - 1];
+                Equal("apply_patch_call_output", last.GetProperty("type").GetString(), "Patch result sent back");
+                Equal("completed", last.GetProperty("status").GetString(), "Patch applied successfully");
+                if (mixedFailure)
+                    Equal("failed", input[3].GetProperty("status").GetString(), "First patch failure was reported");
             }
 
-            var response = calls == 1
+            var response = calls == 1 && mixedFailure
+                ? """
+                    {"id":"first","status":"completed","output":[
+                      {"type":"apply_patch_call","call_id":"bad","operation":
+                        {"type":"update_file","path":"clipboard.txt","diff":"@@\n-存在しない行\n+誤った編集"}},
+                      {"type":"apply_patch_call","call_id":"good","operation":
+                        {"type":"update_file","path":"clipboard.txt","diff":"@@\n-原文\n+完了"}}]}
+                    """
+                : calls == 1
                 ? """
                     {"id":"first","status":"completed","output":[
                       {"type":"apply_patch_call","call_id":"patch","operation":

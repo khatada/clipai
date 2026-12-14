@@ -34,8 +34,7 @@ internal static class PatchAgent
             ? [new { type = "message", role = "user", content = document }] : null;
         string? previousResponseId = null;
         var working = original;
-        var hasUnresolvedFailure = false;
-        string? patchError = null;
+        string? unresolvedError = null;
 
         for (var turn = 0; turn < 8; turn++)
         {
@@ -65,6 +64,7 @@ internal static class PatchAgent
 
             previousResponseId = root.GetProperty("id").GetString();
             var outputs = new List<object>();
+            string? turnError = null;
             foreach (var item in root.GetProperty("output").EnumerateArray())
             {
                 if (item.GetProperty("type").GetString() != "apply_patch_call")
@@ -72,37 +72,36 @@ internal static class PatchAgent
 
                 replay?.Add(item.Clone());
                 var operation = item.GetProperty("operation");
-                var success = false;
+                string? patchError = null;
                 try
                 {
                     if (operation.GetProperty("type").GetString() != "update_file" ||
                         operation.GetProperty("path").GetString() != Document)
                         throw new FormatException("Only update_file on clipboard.txt is supported.");
                     working = V4aPatch.Apply(working, operation.GetProperty("diff").GetString() ?? "");
-                    success = true;
-                    patchError = null;
                 }
                 catch (FormatException ex)
                 {
                     patchError = ex.Message;
+                    turnError = patchError;
                 }
 
-                hasUnresolvedFailure = !success;
                 outputs.Add(new
                 {
                     type = "apply_patch_call_output",
                     call_id = item.GetProperty("call_id").GetString(),
-                    status = success ? "completed" : "failed",
-                    output = success ? "Patch applied to clipboard.txt." : patchError
+                    status = patchError is null ? "completed" : "failed",
+                    output = patchError ?? "Patch applied to clipboard.txt."
                 });
             }
 
             if (outputs.Count == 0)
             {
-                if (hasUnresolvedFailure)
-                    throw new InvalidOperationException($"パッチを適用できませんでした。{patchError}");
+                if (unresolvedError is not null)
+                    throw new InvalidOperationException($"パッチを適用できませんでした。{unresolvedError}");
                 return working;
             }
+            unresolvedError = turnError;
             if (replay is null)
                 input = outputs;
             else
