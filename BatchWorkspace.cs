@@ -13,6 +13,8 @@ internal sealed partial class PreviewForm
         ? child.Controls.OfType<UserControl>().FirstOrDefault() : page.Controls.Count == 0 ? null : page.Controls[0];
     private void SetupBatch()
     {
+        tabs.Deselecting += (_, _) => { if (compact) ToggleCompact(); };
+        tabs.Resize += (_, _) => { if (compact) tabs.Region = new Region(tabs.DisplayRectangle); };
         tabs.MouseDown += (_, e) =>
         {
             for (int i = 0; i < tabs.TabCount; i++)
@@ -80,6 +82,7 @@ internal sealed partial class PreviewForm
 
     internal void Detach(TabPage page)
     {
+        if (compact) ToggleCompact();
         if (floating.TryGetValue(page, out var existing)) { existing.Activate(); return; }
         tabs.SelectedTab = page;
         var view = View(page);
