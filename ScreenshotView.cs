@@ -30,9 +30,15 @@ internal sealed class ScreenshotView : PictureBox
         if (Image is null)
             return;
         var scale = (float)ScaleFactor;
-        e.Graphics.InterpolationMode = scale >= 1 ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBilinear;
-        e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
-        e.Graphics.DrawImage(Image, offset.X, offset.Y, Image.Width * scale, Image.Height * scale);
+        if (zoom == 0)
+            base.OnPaint(e);
+        else
+        {
+            if (scale >= 1)
+                e.Graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
+            e.Graphics.DrawImage(Image, offset.X, offset.Y, Image.Width * scale, Image.Height * scale);
+        }
         var r = RegionPixels;
         if (!r.IsEmpty)
         {
