@@ -26,7 +26,7 @@ Windowsのクリップボードからテキストを取り込み、AIで部分�
 
 ## Windows向けの配布版
 
-[GitHub Releases](https://github.com/khatada/clipai/releases) から `ClipAI-win-x64.zip` をダウンロードし、展開します。Windows x64向けの配布版には.NETランタイムが含まれます。展開した `ClipAi.exe` を起動し、AI編集を使う場合は **設定** でAPIキーを入力します。
+[GitHub Releases](https://github.com/khatada/clipai/releases) から `ClipAI-win-x64.zip` をダウンロードし、展開します。Windows x64版は **.NET 9 Desktop Runtime（x64）** を別途使用します。`dotnet --list-runtimes` に `Microsoft.WindowsDesktop.App 9.0.x` がなければ [Microsoft 配布ページ](https://dotnet.microsoft.com/download/dotnet/9.0) の Desktop Runtime を導入してください。旧同梱版のファイルが残らないよう、新しいフォルダに展開してください。展開した `ClipAi.exe` を起動し、AI編集を使う場合は **設定** でAPIキーを入力します。
 
 ## ソースから起動
 
@@ -127,3 +127,17 @@ AI編集時には選択した接続先へ編集対象のテキストと指示を
 - Ctrl+K で画像の幅や倍率、PNG / JPEG と保存容量を確認できます。複数選択の画像結合は縦横、余白、統一幅を指定できます。
 - Ctrl+F / H で検索・置換。選択内、大小区別、正規表現、F3 / Shift+F3 に対応。全置換は一度で取り消せます。Ctrl+K に全半角、かな、行加工、Base64、JSON、HTML、表、UUID、Unix時刻変換があります。Ctrl+ホイールで拡大縮小し、フォント・タブ幅・折り返し・行番号の既定値もコマンドから設定できます。
 - F4 は通常タブで直前に使った編集指示を現在の選択範囲または全文へ即時送信します。Ctrl+K から質問、エラー後の再送・修正・詳細コピー・設定、版の命名・比較・別タブ化・指示再利用、使用量を選択できます。質問は回答を別タブに開きます。トークン数・料金は全呼び出しでAPIが返した場合だけ表示します。
+
+## ソース構成
+
+アプリのプロジェクトはルートの `ClipAi.csproj` です。機能別に `src/` 以下に配置しています。
+
+- `App/` 起動・既存ウィンドウへの取り込み
+- `Workspace/` メイン画面・タブ・作業保存と復元
+- `Editor/` 本文編集・差分・履歴・Markdown
+- `Images/` 画像表示・加工・OCR送信確認
+- `AI/` 外部API・V4A・質問・使用量
+- `Settings/` 設定画面・INI
+- `UI/` 共通コントロール・外観
+
+自動テスト・GUI操作テスト・性能計測は `tests/` にあります。

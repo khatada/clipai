@@ -41,14 +41,24 @@ jobs:
         with:
           dotnet-version: '9.0.x'
       - name: Publish Windows x64
-        run: dotnet publish ClipAi.csproj -c Release -r win-x64 --self-contained true -p:DebugType=None -o publish/win-x64
+        run: dotnet publish ClipAi.csproj -c Release -r win-x64 --self-contained false -p:DebugType=None -o publish/win-x64
       - name: Package Windows build
         shell: pwsh
         run: |
           if (-not (Test-Path publish/win-x64/ClipAi.exe -PathType Leaf)) {
             throw 'ClipAi.exe is missing from the publish output.'
           }
+          $config = Get-Content publish/win-x64/ClipAi.runtimeconfig.json -Raw | ConvertFrom-Json
+          $frameworks = @($config.runtimeOptions.framework) + @($config.runtimeOptions.frameworks)
+          if ('Microsoft.WindowsDesktop.App' -notin $frameworks.name -or $config.runtimeOptions.includedFrameworks) {
+            throw 'Expected a framework-dependent Windows desktop app.'
+          }
+          $runtime = Get-ChildItem publish/win-x64 -File -Recurse | Where-Object {
+            $_.Name -in 'coreclr.dll','hostfxr.dll','hostpolicy.dll','System.Private.CoreLib.dll','System.Windows.Forms.dll'
+          }
+          if ($runtime) { throw "Bundled runtime files: $runtime" }
           Compress-Archive -Path publish/win-x64/* -DestinationPath ClipAI-win-x64.zip
+          Write-Host "Framework-dependent ZIP bytes: $((Get-Item ClipAI-win-x64.zip).Length)"
       - uses: actions/upload-artifact@v4
         with:
           name: ClipAI-win-x64
@@ -77,7 +87,7 @@ jobs:
             gh release upload "$RELEASE_TAG" ClipAI-win-x64.zip --clobber
           else
             gh release create "$RELEASE_TAG" ClipAI-win-x64.zip \
-              --target "$GITHUB_SHA" --title "ClipAI $RELEASE_TAG" --generate-notes
+              --target "$GITHUB_SHA" --title "ClipAI $RELEASE_TAG" --generate-notes --notes "Windows x64 版には .NET 9 Desktop Runtime (x64) が必要です。 https://dotnet.microsoft.com/download/dotnet/9.0"
           fi
           gh release view "$RELEASE_TAG" --json url,assets \
             --jq 'select(any(.assets[]; .name == "ClipAI-win-x64.zip" and .size > 0)).url' \

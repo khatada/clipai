@@ -8,9 +8,9 @@
   <ItemGroup>
     <Compile Remove="Gui/**/*.cs" />
     <Compile Remove="Performance/**/*.cs" />
-    <Compile Include="../TextEditScope.cs" Link="TextEditScope.cs" />
-    <Compile Include="../V4aPatch.cs" Link="V4aPatch.cs" />
-    <Compile Include="../TextDiff.cs" Link="TextDiff.cs" />
-    <Compile Include="../TextEditHistory.cs" Link="TextEditHistory.cs" />
+    <Compile Include="../src/Editor/TextEditScope.cs" Link="TextEditScope.cs" />
+    <Compile Include="../src/AI/V4aPatch.cs" Link="V4aPatch.cs" />
+    <Compile Include="../src/Editor/TextDiff.cs" Link="TextDiff.cs" />
+    <Compile Include="../src/Editor/TextEditHistory.cs" Link="TextEditHistory.cs" />
   </ItemGroup>
 </Project>
