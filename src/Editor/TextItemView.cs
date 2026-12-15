@@ -109,6 +109,9 @@ internal sealed partial class TextItemView : UserControl
         result.MouseUp += SelectionTools;
         result.MouseDown += ChangeMenu;
 
+        edit.Text = "▷  Ctrl+Enter";
+        edit.Font = WindowAppearance.UiFont;
+        edit.Width = 114;
         edit.Anchor = AnchorStyles.None;
         edit.Margin = new Padding(2, 2, 4, 2);
         undo.Margin = compare.Margin = new Padding(12, 2, 2, 2);
@@ -412,6 +415,8 @@ internal sealed partial class TextItemView : UserControl
             Width = Math.Min(LogicalToDeviceUnits(258), canvas.ClientSize.Width / 3),
             Padding = new Padding(8)
         };
+        var current = result.Text;
+        Button? active = null;
         void AddRevision(string label, string caption, string text)
         {
             var action = new Button
@@ -420,6 +425,12 @@ internal sealed partial class TextItemView : UserControl
                 TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Top,
                 Height = Font.Height * 3 + 8, AutoEllipsis = true, Padding = new Padding(6, 0, 6, 0)
             };
+            if (current == text)
+            {
+                if (active is not null) active.Tag = null;
+                active = action;
+                action.Tag = "ActiveRevision";
+            }
             action.FlatAppearance.BorderSize = 0;
             action.Click += (_, _) =>
             {
@@ -441,8 +452,25 @@ internal sealed partial class TextItemView : UserControl
         foreach (var version in aiVersions ?? [])
         {
             var label = $"AI編集 {version.Number}";
-            var name = string.IsNullOrWhiteSpace(version.Name) ? label : version.Name;
+            var name = string.IsNullOrWhiteSpace(version.Name) ? version.Instruction?.ReplaceLineEndings(" ").Trim() : version.Name;
+            if (string.IsNullOrWhiteSpace(name)) name = label;
+            if (name.Length > 15) name = name[..(char.IsHighSurrogate(name[14]) ? 14 : 15)] + "…";
             AddRevision(label, $"↶  {name}\n    {version.Created:MM/dd HH:mm}  ·  復元", version.Text);
+        }
+        if (active is not null)
+        {
+            var caption = active.Text;
+            active.Text = "◉  現在の版  ·  " + caption.Split('\n')[0][2..];
+            void ClearActive(object? sender, EventArgs args)
+            {
+                result.TextChanged -= ClearActive;
+                active.Text = caption;
+                active.Tag = null;
+                active.FlatAppearance.BorderSize = 0;
+                WindowAppearance.ApplyPalette(active, Host is { DarkMode: true });
+            }
+            result.TextChanged += ClearActive;
+            pane.Disposed += (_, _) => result.TextChanged -= ClearActive;
         }
         var header = new Panel { Dock = DockStyle.Top, Height = Font.Height * 2 + 6 };
         var close = new IconButton("\uE711", "履歴を閉じる") { Dock = DockStyle.Right };

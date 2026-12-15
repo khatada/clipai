@@ -101,6 +101,13 @@ internal static class WindowAppearance
         {
             button.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
             button.UseVisualStyleBackColor = !dark;
+            if (!contrast && button.Tag is "ActiveRevision")
+            {
+                button.FlatStyle = FlatStyle.Flat;
+                button.BackColor = dark ? Color.FromArgb(51, 46, 71) : Color.FromArgb(228, 225, 255);
+                button.FlatAppearance.BorderSize = 1;
+                button.FlatAppearance.BorderColor = dark ? Color.FromArgb(192, 172, 255) : Accent;
+            }
         }
 
         foreach (Control child in control.Controls)
