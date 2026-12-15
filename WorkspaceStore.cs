@@ -2,7 +2,7 @@ using System.Drawing.Imaging;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-internal sealed record AiVersion(int Number, string Text);
+internal sealed record AiVersion(int Number, string Text, string? Instruction = null, DateTimeOffset? Created = null, string? Name = null);
 
 internal sealed record WorkspaceItem(
     string Title, string? Source, string Instruction, string Result, bool HasResult, Guid? ImageId,
