@@ -134,6 +134,7 @@ internal sealed partial class TextItemView
 
     private void ClearReview()
     {
+        result.Overlay = null;
         review = null;
         reviewBase = "";
         changes.Clear();
@@ -166,6 +167,7 @@ internal sealed partial class TextItemView
             if (changed)
                 changes.Add((start, position, first));
         }
+        if (changes.Count > 0) result.Overlay = PaintChanges;
         if (changes.Count > 0)
             status.Text = $"{changes.Count}か所変更  ·  F7 / Shift+F7 で移動  ·  右クリックで戻す";
         result.Invalidate();
