@@ -849,11 +849,17 @@ internal static class Program
         var path = Path.Combine(directory, WorkspaceStore.SnapshotFileName);
         while (!process.HasExited && timer.Elapsed < TimeSpan.FromSeconds(15))
         {
-            using (var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            try
             {
+                using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var snapshot = JsonSerializer.Deserialize<WorkspaceSnapshot>(file);
                 if (snapshot?.Items.Count == count)
                     return snapshot;
+            }
+            catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 33 && timer.Elapsed < TimeSpan.FromSeconds(14))
+            {
+                // File.Replace in the child process can briefly lock the old snapshot.
+                // Retry only sharing/lock violations; invalid data and other failures propagate.
             }
             Thread.Sleep(25);
         }
