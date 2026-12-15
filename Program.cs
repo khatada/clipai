@@ -444,6 +444,8 @@ internal sealed partial class PreviewForm : Form
         if (select && tabs.SelectedTab is { } page && previousWindow != IntPtr.Zero &&
             GetWindowThreadProcessId(previousWindow, out var pid) != 0 && pid != Environment.ProcessId)
             origins[page] = (previousWindow, pid);
+        if (select)
+            previousWindow = IntPtr.Zero;
         ScheduleWorkspaceSave();
     }
 
@@ -729,6 +731,7 @@ internal sealed partial class PreviewForm : Form
 internal sealed class ImageItemView : UserControl
 {
     internal bool Processing { get; private set; }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool KeepPixels { get; set; }
     private readonly ScreenshotView preview;
     private readonly Label feedback;
@@ -903,6 +906,7 @@ internal sealed class ScopeEditor : TextBox
 {
     internal event Action<bool>? ScopeChanged;
     internal event Action? PositionChanged;
+    private bool wasSelected;
 
     protected override void WndProc(ref Message m)
     {
@@ -916,7 +920,11 @@ internal sealed class ScopeEditor : TextBox
             return;
         var next = SelectionLength > 0;
         PositionChanged?.Invoke();
-        ScopeChanged?.Invoke(next);
+        if (next != wasSelected)
+        {
+            wasSelected = next;
+            ScopeChanged?.Invoke(next);
+        }
     }
 }
 
