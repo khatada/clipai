@@ -43,6 +43,7 @@ internal sealed class EditorTabs : TabControl
     private int hoveredClose = -1;
     public event Action<int>? CloseRequested;
 
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool DarkStrip { get; set; }
 
     public EditorTabs()
