@@ -91,16 +91,16 @@ try {
         "Windows: $($os.Caption) $($os.BuildNumber). Runner image: $env:ImageVersion. CPU: $($cpu.Name). Logical processors: $([Environment]::ProcessorCount). RAM MiB: $([Math]::Round($os.TotalVisibleMemorySize / 1024)). SDK: $sdk."
         "Desktop runtime candidates: $($runtime -join ', '). $Trials trials, $IdleSeconds seconds of idle per trial, one warm-up per revision and scenario."
         ''
-        '| Scenario | Revision | Commit | Ready ms | Idle CPU ms | Private MiB | Working set MiB | First image ms |'
-        '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |'
+        '| Scenario | Revision | Commit | Ready ms | Idle CPU ms | Private MiB | Working set MiB | First image ms | Image CPU ms | Image private MiB | Edit CPU ms | Edit private MiB |'
+        '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
     )
     foreach ($group in $rows | Group-Object Scenario, Revision) {
         $first = $group.Group[0]
-        $metrics = @('ReadyMs', 'IdleCpuMs', 'PrivateMiB', 'WorkingMiB', 'ImageMs') |
+        $metrics = @('ReadyMs', 'IdleCpuMs', 'PrivateMiB', 'WorkingMiB', 'ImageMs', 'ImageCpuMs', 'ImagePrivateMiB', 'EditCpuMs', 'EditPrivateMiB') |
             ForEach-Object { Format-Range $group.Group $_ }
         $summary += "| $($first.Scenario) | $($first.Revision) | $($first.Commit) | $($metrics -join ' | ') |"
     }
-    $summary += '', 'Values are medians (min–max). Warmed same-host runs using an isolated synthetic workspace and the production PreviewForm. Image timing includes UI polling and excludes OCR. This is a VM comparison when run in Actions.'
+    $summary += '', 'Values are medians (min–max). Warmed same-host runs using an isolated synthetic workspace and the production PreviewForm. Image timing includes UI polling and excludes OCR. Editing appends 100 characters via SelectedText, pumping UI messages after each change. Private memory snapshots are not peaks. This is a VM comparison when run in Actions.'
     $rows | Export-Csv (Join-Path $output.FullName 'trials.csv') -NoTypeInformation
     $summary | Set-Content (Join-Path $output.FullName 'summary.md') -Encoding utf8
     $summary | Write-Output

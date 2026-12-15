@@ -94,7 +94,9 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
             bool.TryParse(values.GetValueOrDefault("Appearance.DarkMode"), out var dark) && dark,
             bool.TryParse(values.GetValueOrDefault("Appearance.TransparentBackground"), out var transparent) && transparent)
         {
-            SavedInstruction = values.GetValueOrDefault("Editing.SavedInstruction", ""),
+            SavedInstruction = string.Join(Environment.NewLine, values.GetValueOrDefault("Editing.SavedInstruction", "")
+                .Split('\n').Concat(values.Where(pair => pair.Key.StartsWith("Editing.Preset", StringComparison.OrdinalIgnoreCase))
+                    .Select(pair => pair.Value)).Where(line => line.Length > 0)),
             Llm = new LlmSettings(provider, values.GetValueOrDefault("LLM.Url", ""),
                 values.GetValueOrDefault("LLM.Model", ""), key)
         };
@@ -117,7 +119,7 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
             ApiKeyProtected={key}
 
             [Editing]
-            SavedInstruction={SavedInstruction}
+            SavedInstruction={string.Join("\n", SavedInstruction.ReplaceLineEndings("\n").Split('\n').Select((line, i) => i == 0 ? line : $"Preset{i}={line}"))}
             """;
         WorkspaceStore.WriteAtomic(path, file => file.Write(Encoding.UTF8.GetBytes(contents + "\n")));
     }

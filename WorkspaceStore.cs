@@ -60,11 +60,13 @@ internal sealed class WorkspaceStore : IDisposable
             WriteAtomic(path, file => image.Save(file, ImageFormat.Png));
     }
 
-    public void Save(WorkspaceSnapshot snapshot)
+    public void Save(WorkspaceSnapshot snapshot, Guid[]? retained = null)
     {
         WriteAtomic(snapshotPath, file => JsonSerializer.Serialize(file, snapshot));
 
         var imageIds = snapshot.Items.Select(item => item.ImageId).OfType<Guid>().ToHashSet();
+        if (retained is not null)
+            imageIds.UnionWith(retained);
         // Only collect image files once the new snapshot is committed.
         try
         {
