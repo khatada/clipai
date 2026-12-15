@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
       - name: Analyze app with compiler and .NET analyzers
         run: dotnet build ClipAi.csproj --configuration Release -warnaserror -p:EnableNETAnalyzers=true
       - name: Analyze automated checks
@@ -39,26 +39,48 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
       - name: Publish Windows x64
-        run: dotnet publish ClipAi.csproj -c Release -r win-x64 --self-contained false -p:DebugType=None -o publish/win-x64
+        run: dotnet publish ClipAi.csproj -c Release -r win-x64 --self-contained true -p:DebugType=None -o publish/win-x64
       - name: Package Windows build
         shell: pwsh
         run: |
           if (-not (Test-Path publish/win-x64/ClipAi.exe -PathType Leaf)) {
             throw 'ClipAi.exe is missing from the publish output.'
           }
-          $config = Get-Content publish/win-x64/ClipAi.runtimeconfig.json -Raw | ConvertFrom-Json
-          $frameworks = @($config.runtimeOptions.framework) + @($config.runtimeOptions.frameworks)
-          if ('Microsoft.WindowsDesktop.App' -notin $frameworks.name -or $config.runtimeOptions.includedFrameworks) {
-            throw 'Expected a framework-dependent Windows desktop app.'
-          }
-          $runtime = Get-ChildItem publish/win-x64 -File -Recurse | Where-Object {
-            $_.Name -in 'coreclr.dll','hostfxr.dll','hostpolicy.dll','System.Private.CoreLib.dll','System.Windows.Forms.dll'
-          }
-          if ($runtime) { throw "Bundled runtime files: $runtime" }
           Compress-Archive -Path publish/win-x64/* -DestinationPath ClipAI-win-x64.zip
-          Write-Host "Framework-dependent ZIP bytes: $((Get-Item ClipAI-win-x64.zip).Length)"
+          Write-Host "Self-contained ZIP bytes: $((Get-Item ClipAI-win-x64.zip).Length)"
+      - name: Launch extracted package and verify local .NET 10 runtime
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'ClipAI-smoke'
+          Expand-Archive ClipAI-win-x64.zip -DestinationPath $dir
+          $config = Get-Content (Join-Path $dir 'ClipAi.runtimeconfig.json') -Raw | ConvertFrom-Json
+          $desktop = $config.runtimeOptions.includedFrameworks | Where-Object name -eq 'Microsoft.WindowsDesktop.App'
+          if ($desktop.version -notlike '10.0.*') { throw 'Missing bundled .NET 10 Desktop Runtime' }
+          Write-Host "Desktop Runtime $($desktop.version)"
+          foreach ($file in 'coreclr.dll','hostfxr.dll','hostpolicy.dll','System.Private.CoreLib.dll','System.Windows.Forms.dll') {
+            if (-not (Test-Path (Join-Path $dir $file) -PathType Leaf)) { throw "Missing $file" }
+          }
+          $app = Start-Process (Join-Path $dir 'ClipAi.exe') -WorkingDirectory $dir -PassThru
+          try {
+            for ($i = 0; $i -lt 100; $i++) {
+              $app.Refresh()
+              if ($app.HasExited) { throw 'ClipAI exited before showing the editor' }
+              if ($app.MainWindowTitle -eq 'ClipAI' -and $app.Responding) { break }
+              Start-Sleep -Milliseconds 200
+            }
+            if ($i -eq 100) { throw 'Editor window did not become ready' }
+            $clr = $app.Modules | Where-Object ModuleName -eq 'coreclr.dll'
+            if ($clr.FileName -ne (Join-Path $dir 'coreclr.dll')) { throw 'Unexpected CLR location' }
+            Write-Host "Loaded $($clr.FileName)"
+          } finally {
+            if (-not $app.HasExited) {
+              $null = $app.CloseMainWindow()
+              if (-not $app.WaitForExit(5000)) { $app.Kill() }
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: ClipAI-win-x64
@@ -87,7 +109,7 @@ jobs:
             gh release upload "$RELEASE_TAG" ClipAI-win-x64.zip --clobber
           else
             gh release create "$RELEASE_TAG" ClipAI-win-x64.zip \
-              --target "$GITHUB_SHA" --title "ClipAI $RELEASE_TAG" --generate-notes --notes "Windows x64 版には .NET 9 Desktop Runtime (x64) が必要です。 https://dotnet.microsoft.com/download/dotnet/9.0"
+              --target "$GITHUB_SHA" --title "ClipAI $RELEASE_TAG" --generate-notes --notes "Windows x64 用 .NET 10 Desktop Runtime 同梱版です。新しいフォルダに ZIP を展開し、ClipAi.exe を起動してください。"
           fi
           gh release view "$RELEASE_TAG" --json url,assets \
             --jq 'select(any(.assets[]; .name == "ClipAI-win-x64.zip" and .size > 0)).url' \

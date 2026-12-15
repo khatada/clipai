@@ -26,11 +26,11 @@ Windowsのクリップボードからテキストを取り込み、AIで部分�
 
 ## Windows向けの配布版
 
-[GitHub Releases](https://github.com/khatada/clipai/releases) から `ClipAI-win-x64.zip` をダウンロードし、展開します。Windows x64版は **.NET 9 Desktop Runtime（x64）** を別途使用します。`dotnet --list-runtimes` に `Microsoft.WindowsDesktop.App 9.0.x` がなければ [Microsoft 配布ページ](https://dotnet.microsoft.com/download/dotnet/9.0) の Desktop Runtime を導入してください。旧同梱版のファイルが残らないよう、新しいフォルダに展開してください。展開した `ClipAi.exe` を起動し、AI編集を使う場合は **設定** でAPIキーを入力します。
+[GitHub Releases](https://github.com/khatada/clipai/releases) から `ClipAI-win-x64.zip` をダウンロードし、展開します。Windows x64版には **.NET 10 Desktop Runtime** が含まれ、別途インストールする必要はありません。更新時は新しいフォルダにZIPの中身をすべて展開してください。展開した `ClipAi.exe` を起動し、AI編集を使う場合は **設定** でAPIキーを入力します。
 
 ## ソースから起動
 
-Windowsと.NET 9 SDKが必要です。
+Windowsと.NET 10 SDKが必要です。
 
 ```powershell
 dotnet run --project .\ClipAi.csproj
