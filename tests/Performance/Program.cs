@@ -74,6 +74,7 @@ internal static class PerformanceProbe
                 editor.Focus();
                 // Exercise the same count indicator and visible editor on each revision.
                 editor.Update();
+                var initialLength = editor.TextLength;
                 var editClock = Stopwatch.StartNew();
                 var editCpu = process.TotalProcessorTime;
                 for (var i = 0; i < 100; i++)
@@ -86,6 +87,7 @@ internal static class PerformanceProbe
                 var editCpuMs = (process.TotalProcessorTime - editCpu).TotalMilliseconds;
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
+                    InsertedCharacters = editor.TextLength - initialLength,
                     EditElapsedMs = editClock.Elapsed.TotalMilliseconds,
                     EditCpuMs = editCpuMs,
                     EditPrivateMiB = process.PrivateMemorySize64 / 1048576.0,
