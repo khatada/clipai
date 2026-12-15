@@ -8,7 +8,7 @@ internal static class InlineDiff
     // DiffPlex indices refer to chunks. Keep UTF-16 offsets for RichTextBox.
     private sealed class Graphemes : IChunker
     {
-        public string[] Chunk(string text)
+        public IReadOnlyList<string> Chunk(string text)
         {
             var starts = StringInfo.ParseCombiningCharacters(text);
             var pieces = new string[starts.Length];
