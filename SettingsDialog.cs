@@ -7,7 +7,7 @@ internal sealed class SettingsDialog : Form
     private readonly TextBox model = new() { Dock = DockStyle.Fill, AccessibleName = "モデル" };
     private readonly TextBox apiKey = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true, AccessibleName = "APIキー" };
     private readonly CheckBox clearKey = new() { Text = "保存済みのキーを削除", AutoSize = true };
-    private readonly TextBox savedInstruction = new() { Dock = DockStyle.Fill, AccessibleName = "定型指示" };
+    private readonly TextBox savedInstruction = new() { Dock = DockStyle.Fill, AccessibleName = "定型指示", Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, MinimumSize = new Size(0, 78) };
     private readonly Label validation = new() { AutoSize = true, MaximumSize = new Size(480, 0) };
 
     public AppSettings SelectedSettings { get; private set; }
@@ -16,8 +16,8 @@ internal sealed class SettingsDialog : Form
     {
         SelectedSettings = current;
         Text = "ClipAI 設定";
-        ClientSize = new Size(535, 385);
-        MinimumSize = new Size(470, 385);
+        ClientSize = new Size(535, 470);
+        MinimumSize = new Size(470, 470);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MaximizeBox = MinimizeBox = false;
@@ -44,7 +44,7 @@ internal sealed class SettingsDialog : Form
         AddRow(controls, "モデル", model);
         AddRow(controls, "APIキー", apiKey);
         AddRow(controls, "", clearKey);
-        AddRow(controls, "定型指示", savedInstruction);
+        AddRow(controls, "定型指示\n1行につき1件", savedInstruction);
 
         var shortcut = new Button { Text = "ショートカットを設定", AutoSize = true };
         var shortcutStatus = new Label { Text = ClipboardActivation.ShortcutKeys, AutoSize = true };
@@ -109,7 +109,7 @@ internal sealed class SettingsDialog : Form
 
             SelectedSettings = new AppSettings(dark.Checked, transparent.Checked) {
                 Llm = input with { ApiKey = key },
-                SavedInstruction = savedInstruction.Text.ReplaceLineEndings(" ").Trim()
+                SavedInstruction = string.Join(Environment.NewLine, savedInstruction.Lines.Select(line => line.Trim()).Where(line => line.Length > 0).Distinct())
             };
             DialogResult = DialogResult.OK;
         };
