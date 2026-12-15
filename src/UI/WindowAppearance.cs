@@ -7,8 +7,8 @@ internal static class WindowAppearance
     internal static readonly Color Accent = Color.FromArgb(36, 88, 203);
     internal static readonly Color Ink = Color.FromArgb(31, 47, 73);
     private static readonly Color LightSurface = Color.FromArgb(244, 247, 252);
-    internal static readonly Color DarkSurface = Color.FromArgb(31, 38, 51);
-    private static readonly Color DarkEditor = Color.FromArgb(23, 29, 39);
+    internal static readonly Color DarkSurface = Color.FromArgb(20, 21, 25);
+    private static readonly Color DarkEditor = Color.FromArgb(15, 16, 20);
     private static readonly Color DarkText = Color.FromArgb(240, 240, 240);
     private const int ImmersiveDarkMode = 20;
     private const int SystemBackdropType = 38;
@@ -91,10 +91,10 @@ internal static class WindowAppearance
                 dark ? Color.FromArgb(64, 73, 91) : Color.FromArgb(194, 211, 246);
             if (!contrast && icon.AccessibleName is "AI編集" or "AIで文字抽出")
             {
-                icon.BackColor = Accent;
-                icon.ForeColor = Color.White;
-                icon.FlatAppearance.MouseOverBackColor = Color.FromArgb(28, 71, 178);
-                icon.FlatAppearance.MouseDownBackColor = Color.FromArgb(19, 51, 145);
+                icon.BackColor = dark ? Color.FromArgb(190, 171, 255) : Accent;
+                icon.ForeColor = dark ? DarkEditor : Color.White;
+                icon.FlatAppearance.MouseOverBackColor = dark ? Color.FromArgb(208, 191, 255) : Color.FromArgb(28, 71, 178);
+                icon.FlatAppearance.MouseDownBackColor = dark ? Color.FromArgb(167, 147, 241) : Color.FromArgb(19, 51, 145);
             }
         }
         else if (control is Button button)
