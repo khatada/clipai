@@ -1260,25 +1260,10 @@ internal sealed class TextItemView : UserControl
         var (lines, isCoarse) = TextDiff.Compare(original, result.Text);
         if (lines.All(line => line.Kind == DiffKind.Context))
         {
-            MessageBox.Show(this, "変更はありません。", "差分", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            status.Text = "変更はありません。";
             return;
         }
 
-        using var dialog = new Form
-        {
-            Text = "原文と編集結果の差分",
-            ClientSize = new Size(760, 460),
-            MinimumSize = new Size(420, 240),
-            StartPosition = FormStartPosition.CenterParent,
-            ShowInTaskbar = false
-        };
-        var summary = new Label
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            Padding = new Padding(8),
-            Text = isCoarse ? "+ 追加  /  − 削除（長い変更範囲はまとめて表示）" : "+ 追加  /  − 削除"
-        };
         var text = new RichTextBox
         {
             Dock = DockStyle.Fill,
