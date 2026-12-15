@@ -61,7 +61,7 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
     public string BodyFont { get; init; } = "";
     public int Points { get; init; } = 10;
     public int TabColumns { get; init; } = 4;
-    public bool Wrap { get; init; } = true;
+    public bool Wrap { get; init; }
     public bool LineNumbers { get; init; }
     public string Position { get; init; } = "";
     public bool HideSelectionTools { get; init; }
@@ -105,7 +105,7 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
             BodyFont = values.GetValueOrDefault("Editing.BodyFont", ""),
             Points = int.TryParse(values.GetValueOrDefault("Editing.Points"), out var size) ? Math.Clamp(size, 7, 48) : 10,
             TabColumns = int.TryParse(values.GetValueOrDefault("Editing.TabColumns"), out var width) ? Math.Clamp(width, 1, 16) : 4,
-            Wrap = !bool.TryParse(values.GetValueOrDefault("Editing.Wrap"), out var wrap) || wrap,
+            Wrap = bool.TryParse(values.GetValueOrDefault("Editing.Wrap"), out var wrap) && wrap,
             LineNumbers = bool.TryParse(values.GetValueOrDefault("Editing.LineNumbers"), out var numbers) && numbers,
             Position = values.GetValueOrDefault("Appearance.Position", ""),
             HideSelectionTools = bool.TryParse(values.GetValueOrDefault("Editing.HideSelectionTools"), out var hide) && hide,
