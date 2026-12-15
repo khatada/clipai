@@ -17,12 +17,13 @@ internal static class Program
 
     internal static void Run(string[] args, string instance, string workspaceDirectory)
     {
+        var quick = args.Contains(ClipboardActivation.QuickArgument, StringComparer.Ordinal);
         using var mutex = new Mutex(false, @"Local\" + instance);
         if (!TryAcquire(mutex))
         {
             try
             {
-                ClipboardActivation.ForwardImport(instance);
+                ClipboardActivation.ForwardImport(instance, quick);
                 return;
             }
             catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException)
@@ -40,15 +41,15 @@ internal static class Program
         try
         {
             using var window = new PreviewForm(workspaceDirectory: workspaceDirectory,
-                importOnStartup: args.Contains(ClipboardActivation.ImportArgument, StringComparer.Ordinal));
+                quickOnStartup: quick, importOnStartup: args.Contains(ClipboardActivation.ImportArgument, StringComparer.Ordinal));
             using var stop = new CancellationTokenSource();
             var listener = Task.CompletedTask;
-            window.Shown += (_, _) => listener = ClipboardActivation.ListenAsync(instance, () =>
+            window.Shown += (_, _) => listener = ClipboardActivation.ListenAsync(instance, compact =>
             {
                 try
                 {
                     if (window.IsHandleCreated && !window.IsDisposed)
-                        window.BeginInvoke((Action)window.ActivateAndImport);
+                        window.BeginInvoke((Action)(() => window.ActivateAndImport(compact)));
                 }
                 catch (InvalidOperationException) when (window.Disposing || window.IsDisposed || !window.IsHandleCreated) { }
             }, stop.Token);
@@ -104,7 +105,7 @@ internal sealed partial class PreviewForm : Form
     public PreviewForm(Func<string, string, CancellationToken, Task<string>>? editText = null,
         string? workspaceDirectory = null, bool importOnStartup = false,
         Func<byte[], LlmSettings, CancellationToken, Task<string>>? readImageText = null,
-        Action? beforeWorkspaceSave = null, Func<bool>? confirmCloseWithoutSave = null)
+        Action? beforeWorkspaceSave = null, Func<bool>? confirmCloseWithoutSave = null, bool quickOnStartup = false)
     {
         this.editText = editText ?? ((text, instruction, token) => PatchAgent.EditAsync(text, instruction, appearance.Llm, token));
         this.beforeWorkspaceSave = beforeWorkspaceSave;
@@ -133,7 +134,10 @@ internal sealed partial class PreviewForm : Form
         {
             LoadAppearance();
             RestorePosition();
-            if (!RestoreWorkspace(workspaceDirectory) || importOnStartup)
+            var restored = RestoreWorkspace(workspaceDirectory);
+            if (quickOnStartup)
+                BeginInvoke((Action)(() => ToggleQuick(true)));
+            else if (!restored || importOnStartup)
                 AddClipboardItem();
             ApplyAppearance();
             await LoadSelectedImageAsync();
@@ -350,13 +354,14 @@ internal sealed partial class PreviewForm : Form
             e.DrawFocusRectangle();
     }
 
-    internal void ActivateAndImport()
+    internal void ActivateAndImport(bool quick = false)
     {
         previousWindow = GetForegroundWindow();
         if (WindowState == FormWindowState.Minimized)
             WindowState = FormWindowState.Normal;
         Activate();
-        AddClipboardItem();
+        if (quick) ToggleQuick(true);
+        else AddClipboardItem();
     }
 
     private string InstallImportShortcut()
@@ -365,7 +370,8 @@ internal sealed partial class PreviewForm : Form
         {
             var executable = Environment.ProcessPath ?? throw new InvalidOperationException("ClipAIの実行ファイルが見つかりません。");
             ClipboardActivation.InstallShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Programs), executable);
-            return $"{ClipboardActivation.ShortcutKeys} をスタートメニューに登録しました";
+            ClipboardActivation.InstallShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Programs), executable, true);
+            return "Ctrl+Alt+Shift+V / Q を登録しました";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or
                                    InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
