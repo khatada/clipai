@@ -1,0 +1,600 @@
+using System.Runtime.InteropServices;
+
+internal sealed partial class TextItemView : UserControl
+{
+    private const string ProofreadInstruction = "誤字・脱字だけを修正してください。言い回し、書式、改行、意味は保ってください。修正が不要なら変更を加えないでください。";
+
+    private const string MarkdownInstruction = "内容と言語を保ったままMarkdownに整形してください。必要に応じて見出し、箇条書き、引用、コードブロック、表を使ってください。事実を追加せず、変換結果を外側のコードフェンスで囲まないでください。";
+
+    private readonly string original;
+    internal bool Processing => activeRequest is not null;
+    private readonly Panel canvas = new() { Dock = DockStyle.Fill };
+    private RichTextBox? difference;
+    private readonly Label target = new() { AutoSize = true, AccessibleName = "AI送信対象", Margin = new Padding(3, 4, 6, 0) };
+    private readonly ScopeEditor result = new() { Multiline = true, AcceptsReturn = true, AcceptsTab = true, HideSelection = false, AccessibleName = "本文" };
+    private readonly TextBox instruction = new()
+    {
+        Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, AccessibleName = "AIへの指示"
+    };
+    private readonly IconButton edit = new IconButton("\uE724", "AI編集") { AccessibleDescription = "Ctrl+Enterで実行" };
+    private readonly IconButton runSavedInstruction = new IconButton("\uE734", "定型指示で編集") { Visible = false };
+
+    private readonly IconButton proofread = new IconButton("\uE73E", "誤字・脱字を修正");
+    private readonly Button cancel = new IconButton("\uE71A", "処理を中止") { Visible = false };
+    private readonly Button undo = new IconButton("\uE7A7", "元に戻す") { Enabled = false };
+    private readonly Button redo = new IconButton("\uE7A6", "やり直す") { Enabled = false };
+    private readonly IconButton compare = new IconButton("\uE8AB", "差分を表示") { Enabled = false };
+    private readonly IconButton copy = new IconButton("\uE8C8", "結果をコピー") { Enabled = false };
+    private readonly Button versions = new IconButton("\uE81C", "AI編集のバージョン") { Enabled = false };
+    private ContextMenuStrip? versionMenu;
+    private AiVersion[]? aiVersions;
+    private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 8, 0, 0) };
+    private readonly CancellationTokenSource lifetime = new();
+    private CancellationTokenSource? activeRequest;
+    private readonly TextEditHistory history;
+    private readonly Func<string, string, CancellationToken, Task<string>> editText;
+    private bool restoringResult;
+    private bool pendingManualEdit;
+
+    public event Action? WorkspaceChanged;
+    internal FlowLayoutPanel ActionBar { get; } = new()
+    {
+        AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(8, 0, 0, 0)
+    };
+
+    public WorkspaceItem CaptureWorkspaceItem(string title) =>
+        new(title, original, instruction.Text, result.Text, true, null, aiVersions);
+
+    public TextItemView(string clipboardText, Func<string, string, CancellationToken, Task<string>> editText,
+        WorkspaceItem? restored = null)
+    {
+        this.editText = editText;
+        original = clipboardText;
+        aiVersions = restored?.AiVersions;
+        var initialText = restored is { HasResult: true } ? restored.Result : original;
+        history = new TextEditHistory(new TextEditState(initialText, true));
+        Dock = DockStyle.Fill;
+
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var promptRow = new RowStyle(SizeType.Absolute, 44);
+        layout.RowStyles.Add(promptRow);
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        result.Dock = DockStyle.Fill;
+        result.ScrollBars = ScrollBars.Both;
+        result.WordWrap = false;
+        result.HandleCreated += (_, _) => ApplyTabWidth();
+        result.MouseWheel += (_, e) =>
+        {
+            if (!ModifierKeys.HasFlag(Keys.Control)) return;
+            if (e is HandledMouseEventArgs args) args.Handled = true;
+            ChangeFont(result.Font.Name, result.Font.SizeInPoints + Math.Sign(e.Delta));
+        };
+        result.Text = initialText;
+        canvas.Controls.Add(result);
+        layout.Controls.Add(canvas, 0, 0);
+        result.ScopeChanged += selected => target.Text = selected ? "AI送信対象  選択範囲" : "AI送信対象  全文";
+        target.Text = "AI送信対象  全文";
+
+        instruction.Dock = DockStyle.Fill;
+        instruction.PlaceholderText = "AIへの指示  ·  Ctrl+Enter で実行";
+        void FitPrompt()
+        {
+            if (!instruction.IsHandleCreated || instruction.Width < 20)
+                return;
+            var rows = Math.Clamp(instruction.GetLineFromCharIndex(instruction.TextLength) + 1, 1, 5);
+            var height = Math.Max(40, rows * instruction.Font.Height + instruction.Margin.Vertical + 10);
+            if (promptRow.Height != height)
+                promptRow.Height = height;
+        }
+        instruction.HandleCreated += (_, _) => FitPrompt();
+        instruction.Resize += (_, _) => FitPrompt();
+        instruction.TextChanged += (_, _) => FitPrompt();
+        instruction.Margin = new Padding(3, 8, 3, 3);
+        instruction.Text = restored?.Instruction ?? "";
+        var prompt = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 4, RowCount = 1 };
+        prompt.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        prompt.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        prompt.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        prompt.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        prompt.Controls.Add(runSavedInstruction, 0, 0);
+        prompt.Controls.Add(instruction, 1, 0);
+        prompt.Controls.Add(edit, 2, 0);
+        prompt.Controls.Add(cancel, 3, 0);
+        layout.Controls.Add(prompt, 0, 1);
+        result.MouseUp += SelectionTools;
+        result.MouseDown += ChangeMenu;
+
+        edit.Margin = undo.Margin = compare.Margin = new Padding(12, 2, 2, 2);
+        copy.SetDescription("コピー (Ctrl+Shift+C) · 既定動作は設定で変更");
+        proofread.SetDescription("誤字・脱字を修正 (Ctrl+Shift+P)");
+        compare.SetDescription("差分を表示 (Ctrl+Shift+D)");
+        var moreCopy = new IconButton("\uE70D", "コピー方法を選択") { Width = 24, Margin = new Padding(0, 2, 2, 2) };
+        moreCopy.Click += (_, _) => CopyMenu(moreCopy);
+        ActionBar.Controls.AddRange([copy, moreCopy, undo, redo, proofread, compare, versions]);
+        var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = Padding.Empty };
+        status.Margin = new Padding(8, 4, 0, 0);
+        // A fixed slot keeps typing from remeasuring the entire footer and editor.
+        var count = new Label
+        {
+            AutoSize = false, Width = Font.Height * 12, Height = Font.Height + 3,
+            Margin = new Padding(3, 4, 0, 0), AccessibleName = "文字数"
+        };
+        var lastLength = -1;
+        var lastSelection = -1;
+        void UpdateCount(int selected)
+        {
+            numbers?.Invalidate();
+            var length = result.TextLength;
+            if (lastLength == length && lastSelection == selected)
+                return;
+            lastLength = length;
+            lastSelection = selected;
+            count.Text = selected == 0 ? $"{length} 文字" : $"{length} 文字（選択 {selected}）";
+        }
+        result.PositionChanged += selected =>
+        {
+            if (selected != lastSelection || result.TextLength != lastLength) UpdateCount(selected);
+            else numbers?.Invalidate();
+        };
+        result.Scrolled += () => numbers?.Invalidate();
+        result.HandleCreated += (_, _) => UpdateCount(result.SelectionLength);
+        footer.Controls.AddRange([target, count, status]);
+        layout.Controls.Add(footer, 0, 2);
+        Controls.Add(layout);
+        versions.Click += (_, _) => ShowVersions();
+        UpdateResultActions();
+
+        Disposed += (_, _) =>
+        {
+            lifetime.Cancel();
+            lifetime.Dispose();
+            editorFont?.Dispose();
+            popup?.Dispose();
+            versionMenu?.Dispose();
+            ActionBar.Dispose();
+        };
+        edit.Click += async (_, _) => await RunEditAsync(instruction.Text);
+        edit.SetDescription("AI編集 (Ctrl+Enter)");
+        proofread.Click += async (_, _) => await RunEditAsync(ProofreadInstruction);
+        runSavedInstruction.Click += (_, _) => RunPreset();
+        cancel.Click += (_, _) =>
+        {
+            cancel.Enabled = false;
+            status.Text = "中止しています…";
+            activeRequest?.Cancel();
+        };
+        compare.Click += (_, _) => ShowDiff();
+        undo.Click += (_, _) => NavigateHistory(redoEdit: false);
+        redo.Click += (_, _) => NavigateHistory(redoEdit: true);
+        result.KeyDown += OnResultKeyDown;
+        instruction.KeyDown += async (_, e) =>
+        {
+            if (e.KeyData == (Keys.Control | Keys.Enter) && edit.Enabled)
+            {
+                e.SuppressKeyPress = true;
+                await RunEditAsync(instruction.Text);
+            }
+        };
+        instruction.TextChanged += (_, _) => WorkspaceChanged?.Invoke();
+        result.TextChanged += (_, _) =>
+        {
+            if (review is not null) ClearReview();
+            if (result.IsHandleCreated) UpdateCount(result.SelectionLength);
+            if (restoringResult || pendingManualEdit)
+                return;
+
+            // Replacing a selection can notify both deletion and insertion within one paste.
+            pendingManualEdit = true;
+            result.BeginInvoke((Action)RecordPendingManualEdit);
+            WorkspaceChanged?.Invoke();
+        };
+        copy.Click += (_, _) =>
+        {
+            var mode = Host?.Options.CopyMode ?? 0;
+            if (mode == 2) Host?.CopyAndReturn();
+            else CopyResult(mode);
+        };
+    }
+
+    public void SetSavedInstruction(string value)
+    {
+        presets = value.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        runSavedInstruction.AccessibleDescription = value;
+        runSavedInstruction.SetDescription(value.Length > 0 ? $"定型指示で編集: {value}" : "定型指示で編集");
+        runSavedInstruction.Visible = presets.Length > 0;
+    }
+
+    private async Task RunEditAsync(string editInstruction, bool question = false)
+    {
+        if (Processing || difference is not null) return;
+        if (string.IsNullOrWhiteSpace(editInstruction))
+        {
+            status.Text = "編集指示を入力してください";
+            return;
+        }
+
+        RecordPendingManualEdit();
+        if (!IsTemporary && editInstruction.Length <= 4096)
+        {
+            if (!question && Host is { } owner) owner.LastInstruction = editInstruction;
+            prompts.Remove(editInstruction);
+            prompts.Insert(0, editInstruction);
+            if (prompts.Count > 20)
+                prompts.RemoveAt(20);
+        }
+        promptIndex = -1;
+        var selectionStart = result.SelectionStart;
+        TextEditScope scope;
+        try
+        {
+            scope = TextEditScope.Capture(result.Text, selectionStart, result.SelectionLength, result.SelectedText);
+        }
+        catch (ArgumentException ex)
+        {
+            status.Text = ex.Message;
+            return;
+        }
+
+        var lifetimeToken = lifetime.Token;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken);
+        activeRequest = request;
+        Parent?.Parent?.Invalidate();
+        cancel.Visible = cancel.Enabled = true;
+        edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = result.Enabled = false;
+        UpdateResultActions();
+        status.Text = scope.IsSelection ? "選択範囲を編集中…" : "本文を編集中…";
+        string? edited = null;
+        string? error = null;
+        try
+        {
+            failed = null;
+            usage = RequestUsage.Start();
+            edited = question ? await PatchAgent.EditAsync(scope.Input, editInstruction, Host!.Options.Llm, request.Token, question: true).ConfigureAwait(false)
+                : await editText(scope.Input, editInstruction, request.Token).ConfigureAwait(false);
+        }
+        catch (Exception) when (request.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        usage.Stop();
+
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                if (lifetimeToken.IsCancellationRequested || IsDisposed)
+                    return;
+
+                activeRequest = null;
+                Parent?.Parent?.Invalidate();
+                cancel.Visible = false;
+                edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = result.Enabled = true;
+                if (request.IsCancellationRequested)
+                    status.Text = "AI編集を中止しました";
+                else if (edited is not null && question)
+                {
+                    Host?.OpenRelated(this, "回答", edited);
+                    status.Text = "回答を別タブに開きました";
+                }
+                else if (edited is not null)
+                {
+                    // A completed request records one state, even if multiple patches were applied.
+                    var before = result.Text;
+                    var editedText = scope.ComposeResult(edited);
+                    RecordVersion(editedText, editInstruction);
+                    history.Record(new TextEditState(editedText, true));
+                    if (scope.IsSelection)
+                        RestoreResult(selectionStart, edited.Length);
+                    else
+                        RestoreResult();
+                    WorkspaceChanged?.Invoke();
+                    status.Text = edited == scope.Input ? "変更なし"
+                        : scope.IsSelection ? "選択範囲を編集しました" : "編集結果を確認してください";
+                    MarkChanges(before, editedText);
+                }
+                else
+                {
+                    status.Text = error is null ? "編集に失敗しました" : $"編集に失敗しました。{error}";
+                    failed = (result.Text, selectionStart, scope.IsSelection ? scope.Input.Length : 0, editInstruction, question, status.Text);
+                }
+
+                UpdateResultActions();
+            }, lifetimeToken);
+        }
+        catch (Exception) when (lifetimeToken.IsCancellationRequested || IsDisposed) { }
+    }
+
+    private void RecordPendingManualEdit()
+    {
+        if (!pendingManualEdit || IsDisposed)
+            return;
+
+        pendingManualEdit = false;
+        history.Record(new TextEditState(result.Text, true));
+        result.ClearUndo();
+        UpdateResultActions();
+    }
+
+    private void UpdateResultActions()
+    {
+        undo.Enabled = result.Enabled && history.CanUndo;
+        redo.Enabled = result.Enabled && history.CanRedo;
+        var text = result.Text;
+        compare.Enabled = result.Enabled && !string.Equals(text, original, StringComparison.Ordinal);
+        copy.Enabled = result.Enabled && (text.Length > 0 || (Host?.Options.CopyMode == 3 && original.Length > 0));
+        versions.Enabled = result.Enabled && (aiVersions is { Length: > 0 } || compare.Enabled);
+    }
+
+    private void OnResultKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!e.Control || e.Alt || e.KeyCode is not (Keys.Z or Keys.Y))
+            return;
+
+        e.SuppressKeyPress = true;
+        NavigateHistory(redoEdit: e.KeyCode == Keys.Y || e.Shift);
+    }
+
+    private void NavigateHistory(bool redoEdit)
+    {
+        RecordPendingManualEdit();
+        if (!result.Enabled || !(redoEdit ? history.CanRedo : history.CanUndo))
+            return;
+
+        if (redoEdit)
+            history.Redo();
+        else
+            history.Undo();
+
+        RestoreResult();
+        UpdateResultActions();
+        WorkspaceChanged?.Invoke();
+        status.Text = redoEdit ? "やり直しました" : "元に戻しました";
+    }
+
+    private void RestoreResult(int? selectionStart = null, int selectionLength = 0)
+    {
+        var caret = selectionStart ?? result.SelectionStart;
+        restoringResult = true;
+        try
+        {
+            result.Text = history.Current.Text;
+            var start = Math.Min(caret, result.TextLength);
+            result.Select(start, Math.Min(selectionLength, result.TextLength - start));
+            result.ClearUndo();
+        }
+        finally
+        {
+            restoringResult = false;
+        }
+    }
+
+    private void RecordVersion(string text, string prompt)
+    {
+        var previous = aiVersions ?? [];
+        var number = previous.Length == 0 ? 1 : previous[^1].Number + 1;
+        var start = previous.Length;
+        long characters = text.Length;
+        // Bound the saved history while always retaining the latest AI result.
+        while (start > 0 && previous.Length - start < 15 &&
+               characters + previous[start - 1].Text.Length <= 2_000_000)
+            characters += previous[--start].Text.Length;
+
+        aiVersions = [.. previous.AsSpan(start), new AiVersion(number, text, IsTemporary || prompt.Length > 4096 ? null : prompt, DateTimeOffset.Now)];
+    }
+
+    private void ShowVersions()
+    {
+        RecordPendingManualEdit();
+        var menu = versionMenu ??= new ContextMenuStrip();
+        versions.ContextMenuStrip = menu;
+        while (menu.Items.Count > 0)
+        {
+            var oldItem = menu.Items[0];
+            menu.Items.RemoveAt(0);
+            oldItem.Dispose();
+        }
+
+        if (aiVersions is not null)
+            for (var i = aiVersions.Length - 1; i >= 0; i--)
+            {
+                var version = aiVersions[i];
+                AddVersionItem(menu, $"AI編集 {version.Number}", version.Text);
+                if (menu.Items[menu.Items.Count - 1] is ToolStripMenuItem item)
+                {
+                    item.ShortcutKeyDisplayString = $"{version.Created:MM/dd HH:mm} {version.Name}";
+                    item.ToolTipText = version.Instruction ?? "";
+                }
+            }
+        AddVersionItem(menu, "取り込んだ原文", original);
+        menu.Show(versions, new Point(0, versions.Height));
+    }
+
+    private void AddVersionItem(ContextMenuStrip menu, string label, string text)
+    {
+        var item = new ToolStripMenuItem(label) { Checked = text == result.Text };
+        item.Click += (_, _) =>
+        {
+            history.Record(new TextEditState(text, true));
+            RestoreResult();
+            UpdateResultActions();
+            WorkspaceChanged?.Invoke();
+            status.Text = $"{label}に戻しました";
+        };
+        menu.Items.Add(item);
+    }
+
+    private void ShowMarkdown()
+    {
+        RecordPendingManualEdit();
+        using var preview = new MarkdownPreview(result.Text, FindForm() is PreviewForm { DarkMode: true });
+        preview.ShowDialog(this);
+    }
+
+    internal bool HandleShortcut(Keys keys)
+    {
+        if (difference is null && !Processing && changes.Count > 0)
+        {
+            if (keys == Keys.F7 || keys == (Keys.Shift | Keys.F7))
+            {
+                GoToChange(keys != Keys.F7);
+                return true;
+            }
+            if (keys == (Keys.Control | Keys.R) && currentChange >= 0)
+            {
+                RestoreMarked(currentChange);
+                return true;
+            }
+        }
+        if (difference is not null && keys == (Keys.Control | Keys.R))
+        {
+            RevertChange();
+            return true;
+        }
+        if (difference is null && !Processing)
+        {
+            if (keys == Keys.Escape && findBar is not null) { HideSearch(); result.Focus(); }
+            else if (keys == Keys.F4) Repeat();
+            else if (keys == (Keys.Control | Keys.H)) InlineSearch(true);
+            else if (keys == (Keys.Control | Keys.F)) InlineSearch(false);
+            else if (navigate is not null && (keys == Keys.F3 || keys == (Keys.Shift | Keys.F3))) navigate(keys != Keys.F3);
+            else if (keys == Keys.F3 || keys == (Keys.Shift | Keys.F3)) FindText(false, keys != Keys.F3);
+            else if (keys == (Keys.Alt | Keys.Z)) ToggleWrap();
+            else if (keys == (Keys.Control | Keys.L)) ToggleNumbers();
+            else if (keys == (Keys.Control | Keys.Alt | Keys.D)) ComparePrevious();
+            else if (instruction.Focused && (keys == (Keys.Alt | Keys.Up) || keys == (Keys.Alt | Keys.Down)))
+                Recall((keys & Keys.KeyCode) == Keys.Up ? 1 : -1);
+            else if ((keys & Keys.Modifiers) == Keys.Control && (int)(keys & Keys.KeyCode) - (int)Keys.D1 is >= 0 and < 9 &&
+                (int)(keys & Keys.KeyCode) - (int)Keys.D1 < presets.Length)
+                _ = RunEditAsync(presets[(int)(keys & Keys.KeyCode) - (int)Keys.D1]);
+            else
+                return HandleReviewKey(keys);
+            return true;
+        }
+        return HandleReviewKey(keys);
+    }
+
+    private bool HandleReviewKey(Keys keys)
+    {
+        if (keys == Keys.Escape && difference is not null)
+            ShowDiff();
+        else if (keys == (Keys.Control | Keys.Shift | Keys.D))
+            compare.PerformClick();
+        else if (keys == (Keys.Control | Keys.Shift | Keys.P))
+            proofread.PerformClick();
+        else
+            return false;
+        return true;
+    }
+
+    internal void ShowDiff(string? baseline = null, string label = "原文")
+    {
+        if (difference is not null)
+        {
+            difference.Dispose();
+            difference = null;
+            comparison = "";
+            if (numbers is not null) numbers.Visible = true;
+            result.Visible = true;
+            edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = true;
+            compare.SetDescription("差分を表示 (Ctrl+Shift+D)");
+            status.Text = "";
+            UpdateResultActions();
+            result.Focus();
+            return;
+        }
+        RecordPendingManualEdit();
+        var (lines, isCoarse) = review is not null && reviewBase == (baseline ?? original)
+            ? (review, coarseReview) : TextDiff.Compare(baseline ?? original, result.Text);
+        if (lines.All(line => line.Kind == DiffKind.Context))
+        {
+            status.Text = "変更はありません。";
+            return;
+        }
+
+        var text = new RichTextBox
+        {
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            WordWrap = false,
+            DetectUrls = false,
+            AccessibleName = "行単位の差分"
+        };
+
+        var display = new System.Text.StringBuilder();
+        var highlights = new List<(int Start, int Length, Color Color)>();
+        foreach (var line in lines)
+        {
+            var start = display.Length;
+            display.Append(line.Kind switch { DiffKind.Added => "+ ", DiffKind.Removed => "- ", _ => "  " });
+            display.Append(line.Text).Append('\n');
+            if (line.Kind != DiffKind.Context)
+            {
+                var color = line.Kind == DiffKind.Added ? Color.Honeydew : Color.MistyRose;
+                if (highlights.Count > 0 && highlights[^1].Color == color &&
+                    highlights[^1].Start + highlights[^1].Length == start)
+                    highlights[^1] = (highlights[^1].Start, display.Length - highlights[^1].Start, color);
+                else
+                    highlights.Add((start, display.Length - start, color));
+            }
+        }
+        var dark = FindForm() is PreviewForm { DarkMode: true };
+        WindowAppearance.ApplyPalette(text, dark);
+        text.Text = display.ToString();
+        foreach (var (start, length, color) in highlights)
+        {
+            text.Select(start, length);
+            text.SelectionBackColor = color;
+            text.SelectionColor = Color.Black;
+        }
+        comparison = baseline ?? original;
+        if (numbers is not null) numbers.Visible = false;
+        difference = text;
+        result.Visible = false;
+        canvas.Controls.Add(text);
+        text.BringToFront();
+        edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = false;
+        undo.Enabled = redo.Enabled = versions.Enabled = false;
+        compare.SetDescription("本文に戻る (Esc)");
+        status.Text = $"{label}との差分{(isCoarse ? "（集約）" : "")}  ·  Ctrl+R で変更を戻す  ·  Esc で編集";
+        text.Select(highlights[0].Start, 0);
+        text.Focus();
+        text.ScrollToCaret();
+    }
+
+    internal bool CopyResult(int mode = 0)
+    {
+        var text = mode switch
+        {
+            1 => difference is null ? result.SelectedText : "",
+            3 => original,
+            _ => result.Text
+        };
+        if (Processing || text.Length == 0)
+        {
+            status.Text = "コピー対象がありません";
+            return false;
+        }
+
+        try
+        {
+            void Write()
+            {
+                if (mode == 4) CopyMarkdown(text);
+                else Clipboard.SetText(text, TextDataFormat.UnicodeText);
+            }
+            if (Host is null) Write();
+            else Host.WriteClipboard(Write, IsTemporary);
+            status.Text = difference is null ? "結果をコピーしました" : "本文をコピーしました  /  Esc で戻る";
+            return true;
+        }
+        catch (Exception ex) when (ex is ExternalException or ArgumentException or InvalidOperationException)
+        {
+            status.Text = "クリップボードにコピーできませんでした";
+            return false;
+        }
+    }
+}
