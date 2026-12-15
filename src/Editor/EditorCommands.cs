@@ -124,12 +124,16 @@ internal sealed partial class TextItemView
             if (!result.IsHandleCreated || !result.Visible)
                 return;
             var first = result.GetLineFromCharIndex(result.GetCharIndexFromPosition(Point.Empty));
+            var textLength = result.TextLength;
             for (var i = first; i <= first + result.Height / result.Font.Height + 1; i++)
             {
                 var index = result.GetFirstCharIndexFromLine(i);
                 if (index < 0)
                     break;
-                var y = result.GetPositionFromCharIndex(index).Y;
+                // EM_POSFROMCHAR returns no coordinates one past the last character.
+                var y = index == textLength && index > 0
+                    ? result.GetPositionFromCharIndex(index - 1).Y + result.Font.Height
+                    : result.GetPositionFromCharIndex(index).Y;
                 TextRenderer.DrawText(e.Graphics, (i + 1).ToString(), result.Font,
                     new Rectangle(0, y + 2, ((Panel)sender!).Width - 4, result.Font.Height),
                     result.ForeColor, TextFormatFlags.Right | TextFormatFlags.NoPadding);
