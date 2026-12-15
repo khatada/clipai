@@ -3,11 +3,11 @@ using System.Runtime.InteropServices;
 internal static class WindowAppearance
 {
     internal static readonly Font UiFont = new("Yu Gothic UI", 9.5f);
-    internal static readonly Font BodyFont = new("Yu Gothic UI", 11f);
+    internal static readonly Font BodyFont = new("Yu Gothic UI", 12f);
     internal static readonly Color Accent = Color.FromArgb(36, 88, 203);
     internal static readonly Color Ink = Color.FromArgb(31, 47, 73);
     private static readonly Color LightSurface = Color.FromArgb(244, 247, 252);
-    private static readonly Color DarkSurface = Color.FromArgb(31, 38, 51);
+    internal static readonly Color DarkSurface = Color.FromArgb(31, 38, 51);
     private static readonly Color DarkEditor = Color.FromArgb(23, 29, 39);
     private static readonly Color DarkText = Color.FromArgb(240, 240, 240);
     private const int ImmersiveDarkMode = 20;
@@ -44,6 +44,15 @@ internal static class WindowAppearance
         DwmSetWindowAttribute(window.Handle, ImmersiveDarkMode, ref enabled, sizeof(int));
     }
 
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int SetWindowTheme(IntPtr window, string? theme, string? subId);
+
+    private static void ThemeScroll(object? sender, EventArgs args)
+    {
+        if (sender is TextBoxBase box && box.IsHandleCreated)
+            SetWindowTheme(box.Handle, box.BackColor == DarkEditor && !SystemInformation.HighContrast ? "DarkMode_Explorer" : null, null);
+    }
+
     public static void ApplyPalette(Control control, bool dark)
     {
         bool contrast = SystemInformation.HighContrast;
@@ -56,6 +65,17 @@ internal static class WindowAppearance
             _ => contrast ? SystemColors.Control : dark ? DarkSurface : LightSurface
         };
 
+        if (control is TextBoxBase { Multiline: true } && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763))
+        {
+            control.HandleCreated -= ThemeScroll;
+            control.HandleCreated += ThemeScroll;
+            ThemeScroll(control, EventArgs.Empty);
+        }
+        if (control is EditorTabs tabs)
+        {
+            tabs.DarkStrip = dark;
+            tabs.Invalidate();
+        }
         if (control is MenuStrip menu)
         {
             if (dark && menu.Renderer is not DarkMenuRenderer)
