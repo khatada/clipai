@@ -72,6 +72,9 @@ internal static class PerformanceProbe
                 var imagePrivate = process.PrivateMemorySize64 / 1048576.0;
                 tabs.SelectedIndex = 0;
                 editor.Focus();
+                // Exercise the same count indicator and visible editor on each revision.
+                editor.Update();
+                var editClock = Stopwatch.StartNew();
                 var editCpu = process.TotalProcessorTime;
                 for (var i = 0; i < 100; i++)
                 {
@@ -83,6 +86,7 @@ internal static class PerformanceProbe
                 var editCpuMs = (process.TotalProcessorTime - editCpu).TotalMilliseconds;
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
+                    EditElapsedMs = editClock.Elapsed.TotalMilliseconds,
                     EditCpuMs = editCpuMs,
                     EditPrivateMiB = process.PrivateMemorySize64 / 1048576.0,
                     ImageCpuMs = imageCpuMs,
