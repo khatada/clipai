@@ -526,14 +526,26 @@ internal sealed partial class TextItemView : UserControl
 
         var display = new System.Text.StringBuilder();
         var highlights = new List<(int Start, int Length, Color Color)>();
-        foreach (var line in lines)
+        var dark = Host is { DarkMode: true };
+        var details = isCoarse ? [] : InlineDiff.Compare(lines);
+        int detail = 0;
+        var accents = new List<(int Start, int Length, bool Added)>();
+        for (int row = 0; row < lines.Count; row++)
         {
+            var line = lines[row];
             var start = display.Length;
             display.Append(line.Kind switch { DiffKind.Added => "+ ", DiffKind.Removed => "- ", _ => "  " });
+            while (detail < details.Count && details[detail].Row == row)
+            {
+                var span = details[detail++];
+                accents.Add((display.Length + span.Offset, span.Length, line.Kind == DiffKind.Added));
+            }
             display.Append(line.Text).Append('\n');
             if (line.Kind != DiffKind.Context)
             {
-                var color = line.Kind == DiffKind.Added ? Color.Honeydew : Color.MistyRose;
+                var color = line.Kind == DiffKind.Added
+                    ? (dark ? Color.FromArgb(28, 62, 49) : Color.Honeydew)
+                    : (dark ? Color.FromArgb(75, 38, 44) : Color.MistyRose);
                 if (highlights.Count > 0 && highlights[^1].Color == color &&
                     highlights[^1].Start + highlights[^1].Length == start)
                     highlights[^1] = (highlights[^1].Start, display.Length - highlights[^1].Start, color);
@@ -541,14 +553,19 @@ internal sealed partial class TextItemView : UserControl
                     highlights.Add((start, display.Length - start, color));
             }
         }
-        var dark = FindForm() is PreviewForm { DarkMode: true };
         WindowAppearance.ApplyPalette(text, dark);
         text.Text = display.ToString();
         foreach (var (start, length, color) in highlights)
         {
             text.Select(start, length);
             text.SelectionBackColor = color;
-            text.SelectionColor = Color.Black;
+            text.SelectionColor = dark ? Color.White : Color.Black;
+        }
+        foreach (var accent in accents)
+        {
+            text.Select(accent.Start, accent.Length);
+            text.SelectionBackColor = accent.Added ? Color.FromArgb(6, 112, 71) : Color.FromArgb(170, 34, 58);
+            text.SelectionColor = Color.White;
         }
         comparison = baseline ?? original;
         if (numbers is not null) numbers.Visible = false;
@@ -559,7 +576,7 @@ internal sealed partial class TextItemView : UserControl
         edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = false;
         undo.Enabled = redo.Enabled = versions.Enabled = false;
         compare.SetDescription("本文に戻る (Esc)");
-        status.Text = $"{label}との差分{(isCoarse ? "（集約）" : "")}  ·  Ctrl+R で変更を戻す  ·  Esc で編集";
+        status.Text = $"{label}との差分{(isCoarse ? "（集約）" : "")}  −{lines.Count(l => l.Kind == DiffKind.Removed)}行  ＋{lines.Count(l => l.Kind == DiffKind.Added)}行  ·  Ctrl+R で変更を戻す  ·  Esc で編集";
         text.Select(highlights[0].Start, 0);
         text.Focus();
         text.ScrollToCaret();

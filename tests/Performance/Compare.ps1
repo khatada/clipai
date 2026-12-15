@@ -102,12 +102,12 @@ try {
         "Windows: $($os.Caption) $($os.BuildNumber). Runner image: $env:ImageVersion. CPU: $($cpu.Name). Logical processors: $([Environment]::ProcessorCount). RAM MiB: $([Math]::Round($os.TotalVisibleMemorySize / 1024)). SDK: $sdk."
         "Desktop runtime candidates: $($runtime -join ', '). $Trials trials, $IdleSeconds seconds of idle per trial, one warm-up per revision and scenario."
         ''
-        '| Scenario | Revision | Commit | Ready ms | Idle CPU ms | Private MiB | Working set MiB | First image ms | Image CPU ms | Image private MiB | Edit CPU ms | Edit private MiB |'
-        '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
+        '| Scenario | Revision | Commit | Ready ms | Idle CPU ms | Private MiB | Working set MiB | First image ms | Image CPU ms | Image private MiB | Edit CPU ms | Edit private MiB | Diff ms | Diff CPU ms | Diff private MiB |'
+        '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
     )
     foreach ($group in $rows | Group-Object Scenario, Revision) {
         $first = $group.Group[0]
-        $metrics = @('ReadyMs', 'IdleCpuMs', 'PrivateMiB', 'WorkingMiB', 'ImageMs', 'ImageCpuMs', 'ImagePrivateMiB', 'EditCpuMs', 'EditPrivateMiB') |
+        $metrics = @('ReadyMs', 'IdleCpuMs', 'PrivateMiB', 'WorkingMiB', 'ImageMs', 'ImageCpuMs', 'ImagePrivateMiB', 'EditCpuMs', 'EditPrivateMiB', 'DiffMs', 'DiffCpuMs', 'DiffPrivateMiB') |
             ForEach-Object { Format-Range $group.Group $_ }
         $summary += "| $($first.Scenario) | $($first.Revision) | $($first.Commit) | $($metrics -join ' | ') |"
     }
