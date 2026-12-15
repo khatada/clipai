@@ -56,6 +56,13 @@ internal static class WindowAppearance
             _ => contrast ? SystemColors.Control : dark ? DarkSurface : LightSurface
         };
 
+        if (control is MenuStrip menu)
+        {
+            if (dark && menu.Renderer is not DarkMenuRenderer)
+                menu.Renderer = new DarkMenuRenderer();
+            else if (!dark && menu.Renderer is DarkMenuRenderer)
+                menu.RenderMode = ToolStripRenderMode.ManagerRenderMode;
+        }
         if (control is IconButton icon)
         {
             icon.FlatAppearance.MouseOverBackColor = SystemInformation.HighContrast ? SystemColors.ControlLight :
@@ -78,6 +85,16 @@ internal static class WindowAppearance
 
         foreach (Control child in control.Controls)
             ApplyPalette(child, dark);
+    }
+
+    private sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
+    {
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            if (e.ToolStrip is MenuStrip && e.Item.Enabled)
+                e.TextColor = e.Item.Selected || e.Item.Pressed ? Ink : DarkText;
+            base.OnRenderItemText(e);
+        }
     }
 
     private struct Margins

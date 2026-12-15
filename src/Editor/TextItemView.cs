@@ -557,6 +557,7 @@ internal sealed partial class TextItemView : UserControl
                     highlights.Add((start, display.Length - start, color));
             }
         }
+        canvas.Controls.Add(text);
         WindowAppearance.ApplyPalette(text, dark);
         text.Text = display.ToString();
         foreach (var (start, length, color) in highlights)
@@ -575,7 +576,6 @@ internal sealed partial class TextItemView : UserControl
         if (numbers is not null) numbers.Visible = false;
         difference = text;
         result.Visible = false;
-        canvas.Controls.Add(text);
         text.BringToFront();
         edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = false;
         undo.Enabled = redo.Enabled = versions.Enabled = false;

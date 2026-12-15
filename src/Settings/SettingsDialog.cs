@@ -36,6 +36,8 @@ internal sealed class SettingsDialog : Form
                 primary ? Color.FromArgb(23, 71, 186) : current.DarkMode ? Color.FromArgb(60, 78, 104) : Color.FromArgb(227, 237, 255);
             button.StatePressed.Back.Color1 = button.StatePressed.Back.Color2 = WindowAppearance.Accent;
             button.StatePressed.Content.ShortText.Color1 = Color.White;
+            button.OverrideDefault.Back.Color1 = button.OverrideDefault.Back.Color2 = surface;
+            button.OverrideDefault.Border.Color1 = button.OverrideDefault.Border.Color2 = edge;
             return button;
         }
         Text = "ClipAI 設定";
