@@ -1,3 +1,5 @@
+using KryptonButton = Krypton.Toolkit.KryptonButton;
+
 internal sealed class SettingsDialog : Form
 {
     private readonly CheckBox dark = new() { Text = "ダークモード", AutoSize = true };
@@ -15,8 +17,29 @@ internal sealed class SettingsDialog : Form
     public SettingsDialog(AppSettings current, Func<string> installShortcut)
     {
         SelectedSettings = current;
+        Font = WindowAppearance.UiFont;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF(96, 96);
+        KryptonButton ActionButton(string caption, int width, bool primary = false)
+        {
+            var button = new KryptonButton { Text = caption, Size = new Size(width, 32), AccessibleName = caption };
+            if (SystemInformation.HighContrast) return button;
+            var surface = primary ? WindowAppearance.Accent : current.DarkMode ? Color.FromArgb(49, 60, 78) : Color.White;
+            var ink = primary || current.DarkMode ? Color.White : WindowAppearance.Ink;
+            var edge = primary ? surface : current.DarkMode ? Color.FromArgb(79, 92, 113) : Color.FromArgb(194, 205, 222);
+            var style = button.StateCommon;
+            style.Back.Color1 = style.Back.Color2 = surface;
+            style.Content.ShortText.Color1 = ink;
+            style.Content.ShortText.Font = Font;
+            style.Border.Color1 = style.Border.Color2 = edge;
+            button.StateTracking.Back.Color1 = button.StateTracking.Back.Color2 =
+                primary ? Color.FromArgb(23, 71, 186) : current.DarkMode ? Color.FromArgb(60, 78, 104) : Color.FromArgb(227, 237, 255);
+            button.StatePressed.Back.Color1 = button.StatePressed.Back.Color2 = WindowAppearance.Accent;
+            button.StatePressed.Content.ShortText.Color1 = Color.White;
+            return button;
+        }
         Text = "ClipAI 設定";
-        ClientSize = new Size(570, 455);
+        ClientSize = new Size(610, 468);
         MinimumSize = new Size(490, 420);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
@@ -32,11 +55,11 @@ internal sealed class SettingsDialog : Form
         savedInstruction.Text = current.SavedInstruction;
         clearKey.Visible = current.Llm.ApiKey.Length > 0;
 
-        var pages = new TabControl { Dock = DockStyle.Fill };
+        var pages = new TabControl { Dock = DockStyle.Fill, Padding = new Point(22, 7) };
         TableLayoutPanel Page(string title)
         {
             var page = new TabPage(title);
-            var table = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), ColumnCount = 2 };
+            var table = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(18, 12, 18, 6), ColumnCount = 2 };
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             page.AutoScroll = true;
@@ -59,8 +82,8 @@ internal sealed class SettingsDialog : Form
         AddRow(controls, "本文", editor);
 
         var family = current.BodyFont;
-        var font = new Button { Text = family.Length == 0 ? "既定のフォント…" : family, Width = 185, AutoEllipsis = true,
-            AccessibleName = "本文フォント", UseMnemonic = false };
+        var font = ActionButton(family.Length == 0 ? "既定のフォント…" : family, 190);
+        font.AccessibleName = "本文フォント";
         var points = new NumericUpDown { AccessibleName = "文字サイズ", Minimum = 7, Maximum = 48, Value = current.Points, Width = 60 };
         var fonts = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         fonts.Controls.AddRange([font, points, new Label { Text = "pt", AutoSize = true }]);
@@ -70,7 +93,8 @@ internal sealed class SettingsDialog : Form
             using var sample = new Font(family.Length == 0 ? Font.Name : family, (float)points.Value);
             using var picker = new FontDialog { Font = sample, MinSize = 7, MaxSize = 48, ShowEffects = false, FontMustExist = true };
             if (picker.ShowDialog(this) != DialogResult.OK) return;
-            family = font.Text = picker.Font.Name;
+            family = picker.Font.Name;
+            font.Text = family;
             points.Value = Math.Clamp((int)Math.Round(picker.Font.SizeInPoints), 7, 48);
         };
         var tabWidth = new NumericUpDown { AccessibleName = "タブ幅", Minimum = 1, Maximum = 16, Value = current.TabColumns, Width = 60 };
@@ -86,16 +110,17 @@ internal sealed class SettingsDialog : Form
         AddRow(ai, "", clearKey);
         AddRow(ai, "定型指示\n1行につき1件", savedInstruction);
 
-        var shortcut = new Button { Text = "ショートカットを設定", AutoSize = true };
-        var shortcutStatus = new Label { Text = ClipboardActivation.ShortcutKeys, AutoSize = true };
+        var shortcut = ActionButton("ショートカットを設定", 176);
+        var shortcutStatus = new Label { Text = ClipboardActivation.ShortcutKeys, AutoSize = true, Margin = new Padding(9, 10, 0, 0) };
         var shortcuts = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         shortcuts.Controls.AddRange([shortcut, shortcutStatus]);
         shortcut.Click += (_, _) => shortcutStatus.Text = installShortcut();
-        AddRow(controls, "", shortcuts);
+        AddRow(controls, "取り込み", shortcuts);
         AddRow(ai, "", validation);
 
-        var ok = new Button { Text = "OK", AutoSize = true };
-        var cancel = new Button { Text = "キャンセル", DialogResult = DialogResult.Cancel, AutoSize = true };
+        var ok = ActionButton("OK", 96, true);
+        var cancel = ActionButton("キャンセル", 104);
+        cancel.DialogResult = DialogResult.Cancel;
         var actions = new FlowLayoutPanel
         {
             Dock = DockStyle.Bottom,
@@ -166,8 +191,9 @@ internal sealed class SettingsDialog : Form
     private static void AddRow(TableLayoutPanel table, string label, Control field)
     {
         var row = table.RowCount++;
+        field.Margin = new Padding(3, 6, 3, 6);
         table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        table.Controls.Add(new Label { Text = label, AutoSize = true, Margin = new Padding(0, 5, 4, 0) }, 0, row);
+        table.Controls.Add(new Label { Text = label, AutoSize = true, Margin = new Padding(0, 10, 4, 0) }, 0, row);
         table.Controls.Add(field, 1, row);
     }
 }

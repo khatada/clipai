@@ -278,7 +278,9 @@ internal static class Program
                 if (dialog is null)
                     throw new InvalidOperationException("The settings window did not open.");
                 edit(dialog);
-                Click(dialog, accept ? "OK" : "キャンセル");
+                var action = accept ? dialog.AcceptButton : dialog.CancelButton;
+                Equal(true, action is Krypton.Toolkit.KryptonButton, "Krypton settings action");
+                action!.PerformClick();
                 verified = true;
             }
             catch (Exception ex)

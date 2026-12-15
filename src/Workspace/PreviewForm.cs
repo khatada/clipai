@@ -40,6 +40,7 @@ internal sealed partial class PreviewForm : Form
         this.readImageText = readImageText ?? ((png, settings, token) => ScreenshotOcr.ReadAsync(png, settings, token));
         settingsPath = workspaceDirectory is null ? null : Path.Combine(workspaceDirectory, AppSettings.FileName);
         Text = "ClipAI";
+        Font = WindowAppearance.UiFont;
         Width = 960;
         Height = 600;
         MinimumSize = new Size(570, 320);
@@ -48,7 +49,7 @@ internal sealed partial class PreviewForm : Form
         var addItem = new IconButton("\uE77F", "クリップボードから追加");
         addItem.SetDescription("クリップボードから追加 (Ctrl+Shift+V)");
         var settings = new IconButton("\uE713", "設定");
-        tools.Padding = new Padding(8, 3, 8, 3);
+        tools.Padding = new Padding(6, 1, 6, 1);
         tools.Controls.AddRange([addItem, settings, saveStatus, status]);
         SetupCommands();
         SetupWorkspace();
@@ -266,13 +267,13 @@ internal sealed partial class PreviewForm : Form
         var highContrast = SystemInformation.HighContrast;
         var surface = highContrast ? SystemColors.Control : DarkMode
             ? Color.FromArgb(39, 42, 48) : Color.FromArgb(234, 238, 245);
-        using var background = new SolidBrush(selected ? tabs.TabPages[e.Index].BackColor : surface);
+        using var background = new SolidBrush(selected && !highContrast ? (DarkMode ? Color.FromArgb(46, 64, 90) : Color.FromArgb(222, 234, 255)) : surface);
         e.Graphics.FillRectangle(background, e.Bounds);
         if (selected)
         {
             using var accent = new SolidBrush(highContrast ? SystemColors.Highlight :
                 DarkMode ? Color.FromArgb(145, 176, 255) : Color.FromArgb(58, 92, 192));
-            e.Graphics.FillRectangle(accent, e.Bounds.X, e.Bounds.Y, e.Bounds.Width, 2);
+            e.Graphics.FillRectangle(accent, e.Bounds.X, e.Bounds.Y, e.Bounds.Width, 3);
         }
 
         var close = tabs.CloseBounds(e.Index);
@@ -415,11 +416,8 @@ internal sealed partial class PreviewForm : Form
         var item = new TabPage(title) { Name = temporary ? "private" : "", ToolTipText = title, Tag = deferredImage };
         if (view is not null)
             item.Controls.Add(view);
-        if (DarkMode)
-        {
-            item.UseVisualStyleBackColor = false;
-            WindowAppearance.ApplyPalette(item, dark: true);
-        }
+        item.UseVisualStyleBackColor = !DarkMode;
+        WindowAppearance.ApplyPalette(item, DarkMode);
         tabs.TabPages.Add(item);
         if (select)
             tabs.SelectedTab = item;
@@ -439,7 +437,7 @@ internal sealed partial class PreviewForm : Form
         view.WorkspaceChanged += ScheduleWorkspaceSave;
         page.Controls.Add(view);
         page.Tag = null;
-        if (DarkMode) WindowAppearance.ApplyPalette(view, true);
+        WindowAppearance.ApplyPalette(view, DarkMode);
     }
 
     private bool RestoreWorkspace(string? directory)
@@ -531,8 +529,7 @@ internal sealed partial class PreviewForm : Form
                         loading.Dispose();
                         var view = CreateImageView(image, id);
                         image = null; // Ownership now belongs to the tab.
-                        if (DarkMode)
-                            WindowAppearance.ApplyPalette(view, dark: true);
+                        WindowAppearance.ApplyPalette(view, DarkMode);
                         tab.Controls.Add(view);
                         RefreshToolbar();
                     }

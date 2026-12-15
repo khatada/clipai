@@ -2,8 +2,13 @@ using System.Runtime.InteropServices;
 
 internal static class WindowAppearance
 {
-    private static readonly Color DarkSurface = Color.FromArgb(32, 32, 32);
-    private static readonly Color DarkEditor = Color.FromArgb(43, 43, 43);
+    internal static readonly Font UiFont = new("Yu Gothic UI", 9.5f);
+    internal static readonly Font BodyFont = new("Yu Gothic UI", 11f);
+    internal static readonly Color Accent = Color.FromArgb(36, 88, 203);
+    internal static readonly Color Ink = Color.FromArgb(31, 47, 73);
+    private static readonly Color LightSurface = Color.FromArgb(244, 247, 252);
+    private static readonly Color DarkSurface = Color.FromArgb(31, 38, 51);
+    private static readonly Color DarkEditor = Color.FromArgb(23, 29, 39);
     private static readonly Color DarkText = Color.FromArgb(240, 240, 240);
     private const int ImmersiveDarkMode = 20;
     private const int SystemBackdropType = 38;
@@ -41,12 +46,14 @@ internal static class WindowAppearance
 
     public static void ApplyPalette(Control control, bool dark)
     {
-        control.ForeColor = dark ? DarkText : SystemColors.ControlText;
+        bool contrast = SystemInformation.HighContrast;
+        dark &= !contrast;
+        control.ForeColor = contrast ? SystemColors.ControlText : dark ? DarkText : Ink;
         control.BackColor = control switch
         {
             TextBoxBase => dark ? DarkEditor : SystemColors.Window,
             PictureBox => dark ? DarkEditor : SystemColors.Control,
-            _ => dark ? DarkSurface : SystemColors.Control
+            _ => contrast ? SystemColors.Control : dark ? DarkSurface : LightSurface
         };
 
         if (control is IconButton icon)
@@ -55,6 +62,13 @@ internal static class WindowAppearance
                 dark ? Color.FromArgb(53, 59, 70) : Color.FromArgb(220, 229, 248);
             icon.FlatAppearance.MouseDownBackColor = SystemInformation.HighContrast ? SystemColors.ControlDark :
                 dark ? Color.FromArgb(64, 73, 91) : Color.FromArgb(194, 211, 246);
+            if (!contrast && icon.AccessibleName is "AI編集" or "AIで文字抽出")
+            {
+                icon.BackColor = Accent;
+                icon.ForeColor = Color.White;
+                icon.FlatAppearance.MouseOverBackColor = Color.FromArgb(28, 71, 178);
+                icon.FlatAppearance.MouseDownBackColor = Color.FromArgb(19, 51, 145);
+            }
         }
         else if (control is Button button)
         {
