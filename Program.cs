@@ -116,12 +116,13 @@ internal sealed partial class PreviewForm : Form
         MinimumSize = new Size(570, 320);
         StartPosition = FormStartPosition.CenterScreen;
 
-        var addItem = new IconButton("\uE710", "クリップボードから追加");
+        var addItem = new IconButton("\uE77F", "クリップボードから追加");
         addItem.SetDescription("クリップボードから追加 (Ctrl+Shift+V)");
         var settings = new IconButton("\uE713", "設定");
         tools.Padding = new Padding(8, 3, 8, 3);
         tools.Controls.AddRange([addItem, settings, saveStatus, status]);
         SetupCommands();
+        SetupWorkspace();
         tabs.CloseRequested += CloseTab;
         settings.Click += (_, _) => ShowSettings();
         tabs.DrawItem += DrawTab;
@@ -131,6 +132,7 @@ internal sealed partial class PreviewForm : Form
         Shown += async (_, _) =>
         {
             LoadAppearance();
+            RestorePosition();
             if (!RestoreWorkspace(workspaceDirectory) || importOnStartup)
                 AddClipboardItem();
             ApplyAppearance();
@@ -138,6 +140,7 @@ internal sealed partial class PreviewForm : Form
         };
         tabs.SelectedIndexChanged += async (_, _) =>
         {
+            MaterializeText();
             RefreshToolbar();
             ScheduleWorkspaceSave();
             await LoadSelectedImageAsync();
@@ -249,6 +252,7 @@ internal sealed partial class PreviewForm : Form
             var saved = AppSettings.Load(settingsPath);
             migrateAppearance = saved is null;
             appearance = saved ?? new AppSettings();
+            settingsLoaded = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or FormatException)
         {
@@ -338,7 +342,7 @@ internal sealed partial class PreviewForm : Form
             TextItemView { Processing: true } or ImageItemView { Processing: true } => "処理中",
             TextItemView => "T",
             _ => "▧"
-        } : "▧";
+        } : page.Tag is WorkspaceItem { ImageId: null } ? "T" : "▧";
         TextRenderer.DrawText(e.Graphics, $"{marker}  {page.Text}", tabs.Font, caption, tabs.ForeColor, flags);
         TextRenderer.DrawText(e.Graphics, "×", tabs.Font, close, tabs.ForeColor,
             flags | TextFormatFlags.HorizontalCenter);
@@ -428,7 +432,9 @@ internal sealed partial class PreviewForm : Form
         {
             var select = tabs.SelectedTab?.Controls.Contains(origin) == true;
             var initial = new WorkspaceItem("", text, "", text, true, null);
-            AddItem("抽出テキスト", new TextItemView(text, editText, initial), select);
+            var output = new TextItemView(text, editText, initial);
+            AddItem("抽出テキスト", output, select);
+            ConnectOcr(origin, output);
         }, id);
 
     private void AddItem(string label, Control view, bool select = true)
@@ -471,24 +477,31 @@ internal sealed partial class PreviewForm : Form
         status.Text = "";
     }
 
+    private void MaterializeText()
+    {
+        if (!workspaceReady || tabs.SelectedTab is not { Tag: WorkspaceItem { ImageId: null } item } page ||
+            page.Controls.Count != 0)
+            return;
+        var view = new TextItemView(item.Source!, editText, item);
+        view.SetSavedInstruction(appearance.SavedInstruction);
+        view.WorkspaceChanged += ScheduleWorkspaceSave;
+        page.Controls.Add(view);
+        page.Tag = null;
+        if (DarkMode) WindowAppearance.ApplyPalette(view, true);
+    }
+
     private bool RestoreWorkspace(string? directory)
     {
         if (directory is null)
             return false;
 
-        var restored = new List<(WorkspaceItem Item, Control? View)>();
+
         try
         {
             workspace = new WorkspaceStore(directory);
             var snapshot = workspace.Load();
             if (snapshot is not null)
             {
-                foreach (var item in snapshot.Items)
-                {
-                    var view = item.ImageId is null ? new TextItemView(item.Source!, editText, item) : null;
-                    restored.Add((item, view));
-                }
-
                 if (migrateAppearance)
                 {
                     appearance = new AppSettings(snapshot.DarkMode, snapshot.TransparentBackground);
@@ -496,20 +509,21 @@ internal sealed partial class PreviewForm : Form
                 }
                 savedImages = snapshot.Items.Select(item => item.ImageId).OfType<Guid>().ToHashSet();
                 nextItemNumber = snapshot.NextItemNumber;
-                foreach (var (item, view) in restored)
-                    AttachItem(item.Title, view, item.ImageId.HasValue ? item : null, select: false);
+                foreach (var item in snapshot.Items)
+                    AttachItem(item.Title, null, item, select: false);
 
                 if (tabs.TabCount > 0)
                     tabs.SelectedIndex = Math.Clamp(snapshot.SelectedIndex, 0, tabs.TabCount - 1);
             }
 
             workspaceReady = true;
+            MaterializeText();
+            RefreshToolbar();
             return tabs.TabCount > 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or ExternalException)
         {
-            foreach (var (_, view) in restored)
-                view?.Dispose();
+
             workspace?.Dispose();
             workspace = null;
             ShowSaveStatus("作業を復元できません。自動保存は停止中です。");
@@ -746,6 +760,11 @@ internal sealed class ImageItemView : UserControl
 
     internal bool CopyImage()
     {
+        if (preview.InvalidSelection)
+        {
+            feedback.Text = "範囲を選択し直すか Esc で解除してください";
+            return false;
+        }
         try
         {
             if (preview.RegionPixels.IsEmpty)
@@ -805,6 +824,16 @@ internal sealed class ImageItemView : UserControl
         copy.SetDescription("画像をコピー (Ctrl+Shift+C)");
         ocr.Margin = new Padding(12, 2, 2, 2);
         ActionBar.Controls.AddRange([copy, ocr, cancel]);
+        ContextMenuStrip? cropMenu = null;
+        preview.Selected += () =>
+        {
+            cropMenu?.Dispose();
+            cropMenu = new ContextMenuStrip();
+            cropMenu.Items.Add("選択範囲をコピー", null, (_, _) => CopyImage());
+            cropMenu.Items.Add("選択範囲をOCR…", null, (_, _) => ocr.PerformClick()).Enabled = ocr.Enabled;
+            cropMenu.Show(preview, new Point(preview.SelectionCorner.X, Math.Max(0, preview.SelectionCorner.Y - 50)));
+        };
+        Disposed += (_, _) => cropMenu?.Dispose();
         Controls.Add(preview);
         Controls.Add(status);
 
@@ -813,6 +842,11 @@ internal sealed class ImageItemView : UserControl
         {
             // Capture the same connection used by text editing. Only this approved connection
             // is used for this image, even if settings are changed while the request is running.
+            if (preview.InvalidSelection)
+            {
+                status.Text = "範囲を選択し直すか Esc で解除してください";
+                return;
+            }
             var settings = getSettings();
             Uri endpoint;
             try { endpoint = settings.ResolveUrl(); }
@@ -823,9 +857,22 @@ internal sealed class ImageItemView : UserControl
             }
 
             var area = preview.Target;
+            Bitmap thumbnail;
+            try { thumbnail = preview.Thumbnail(area); }
+            catch (Exception ex) when (ex is ArgumentException or OutOfMemoryException or ExternalException)
+            {
+                status.Text = "画像をプレビューできないため送信を中止しました";
+                return;
+            }
             using var consent = new ImageOcrConsentDialog(endpoint, FindForm() is PreviewForm { DarkMode: true },
                 preview.RegionPixels.IsEmpty ? "いま開いている画像全体" : $"選択範囲のみ（左上 {area.X}, {area.Y}・{area.Width}×{area.Height} px）");
-            if (consent.ShowDialog(this) != DialogResult.OK)
+            using (thumbnail)
+            {
+                consent.ShowTarget(thumbnail);
+                if (consent.ShowDialog(this) != DialogResult.OK)
+                    return;
+            }
+            if (IsDisposed)
                 return;
 
             var lifetimeToken = lifetime.Token;
@@ -904,6 +951,7 @@ internal sealed class ImageItemView : UserControl
 // The native multiline EDIT control has no managed SelectionChanged event.
 internal sealed class ScopeEditor : TextBox
 {
+    internal Action<Graphics>? Overlay;
     internal event Action<bool>? ScopeChanged;
     internal event Action<int>? PositionChanged;
     internal event Action? Scrolled;
@@ -912,6 +960,11 @@ internal sealed class ScopeEditor : TextBox
     protected override void WndProc(ref Message m)
     {
         base.WndProc(ref m);
+        if (m.Msg == 0x000F && IsHandleCreated && Overlay is not null)
+        {
+            using var graphics = CreateGraphics();
+            Overlay(graphics);
+        }
         if (m.Msg is 0x0115 or 0x020A or 0x00B6 or 0x00B7)
             Scrolled?.Invoke();
         // Keyboard, drag, programmatic selection, context-menu edits and focus changes.
@@ -950,9 +1003,7 @@ internal sealed partial class TextItemView : UserControl
     private readonly IconButton runSavedInstruction = new IconButton("\uE734", "定型指示で編集") { Visible = false };
 
     private readonly IconButton proofread = new IconButton("\uE73E", "誤字・脱字を修正");
-    private readonly Button markdown = new IconButton("\uE943", "Markdown化");
     private readonly Button cancel = new IconButton("\uE71A", "処理を中止") { Visible = false };
-    private readonly Button markdownPreview = new IconButton("\uE890", "Markdownプレビュー");
     private readonly Button undo = new IconButton("\uE7A7", "元に戻す") { Enabled = false };
     private readonly Button redo = new IconButton("\uE7A6", "やり直す") { Enabled = false };
     private readonly IconButton compare = new IconButton("\uE8AB", "差分を表示") { Enabled = false };
@@ -1010,7 +1061,7 @@ internal sealed partial class TextItemView : UserControl
             if (!instruction.IsHandleCreated || instruction.Width < 20)
                 return;
             var rows = Math.Clamp(instruction.GetLineFromCharIndex(instruction.TextLength) + 1, 1, 5);
-            var height = rows * instruction.Font.Height + instruction.Margin.Vertical + 10;
+            var height = Math.Max(40, rows * instruction.Font.Height + instruction.Margin.Vertical + 10);
             if (promptRow.Height != height)
                 promptRow.Height = height;
         }
@@ -1019,14 +1070,26 @@ internal sealed partial class TextItemView : UserControl
         instruction.TextChanged += (_, _) => FitPrompt();
         instruction.Margin = new Padding(3, 8, 3, 3);
         instruction.Text = restored?.Instruction ?? "";
-        layout.Controls.Add(instruction, 0, 1);
+        var prompt = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 4, RowCount = 1 };
+        prompt.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        prompt.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        prompt.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        prompt.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        prompt.Controls.Add(runSavedInstruction, 0, 0);
+        prompt.Controls.Add(instruction, 1, 0);
+        prompt.Controls.Add(edit, 2, 0);
+        prompt.Controls.Add(cancel, 3, 0);
+        layout.Controls.Add(prompt, 0, 1);
+        result.MouseUp += SelectionTools;
+        result.MouseDown += ChangeMenu;
 
         edit.Margin = undo.Margin = compare.Margin = new Padding(12, 2, 2, 2);
         copy.SetDescription("本文全体をコピー (Ctrl+Shift+C)");
         proofread.SetDescription("誤字・脱字を修正 (Ctrl+Shift+P)");
         compare.SetDescription("差分を表示 (Ctrl+Shift+D)");
-        ActionBar.Controls.AddRange([copy, edit, proofread, markdown, runSavedInstruction, cancel,
-            undo, redo, versions, compare, markdownPreview]);
+        var moreCopy = new IconButton("\uE70D", "コピー方法を選択") { Width = 24, Margin = new Padding(0, 2, 2, 2) };
+        moreCopy.Click += (_, _) => CopyMenu(moreCopy);
+        ActionBar.Controls.AddRange([copy, moreCopy, undo, redo, proofread, compare, versions]);
         var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = Padding.Empty };
         status.Margin = new Padding(8, 4, 0, 0);
         // A fixed slot keeps typing from remeasuring the entire footer and editor.
@@ -1047,7 +1110,11 @@ internal sealed partial class TextItemView : UserControl
             lastSelection = selected;
             count.Text = selected == 0 ? $"{length} 文字" : $"{length} 文字（選択 {selected}）";
         }
-        result.PositionChanged += UpdateCount;
+        result.PositionChanged += selected =>
+        {
+            if (selected != lastSelection || result.TextLength != lastLength) UpdateCount(selected);
+            else numbers?.Invalidate();
+        };
         result.Scrolled += () => numbers?.Invalidate();
         result.HandleCreated += (_, _) => UpdateCount(result.SelectionLength);
         footer.Controls.AddRange([target, count, status]);
@@ -1060,6 +1127,7 @@ internal sealed partial class TextItemView : UserControl
         {
             lifetime.Cancel();
             lifetime.Dispose();
+            popup?.Dispose();
             versionMenu?.Dispose();
             ActionBar.Dispose();
         };
@@ -1067,8 +1135,6 @@ internal sealed partial class TextItemView : UserControl
         edit.SetDescription("AI編集 (Ctrl+Enter)");
         proofread.Click += async (_, _) => await RunEditAsync(ProofreadInstruction);
         runSavedInstruction.Click += (_, _) => RunPreset();
-        markdown.Click += async (_, _) => await RunEditAsync(MarkdownInstruction);
-        markdownPreview.Click += (_, _) => ShowMarkdown();
         cancel.Click += (_, _) =>
         {
             cancel.Enabled = false;
@@ -1090,6 +1156,7 @@ internal sealed partial class TextItemView : UserControl
         instruction.TextChanged += (_, _) => WorkspaceChanged?.Invoke();
         result.TextChanged += (_, _) =>
         {
+            if (review is not null) ClearReview();
             if (result.IsHandleCreated) UpdateCount(result.SelectionLength);
             if (restoringResult || pendingManualEdit)
                 return;
@@ -1099,7 +1166,12 @@ internal sealed partial class TextItemView : UserControl
             result.BeginInvoke((Action)RecordPendingManualEdit);
             WorkspaceChanged?.Invoke();
         };
-        copy.Click += (_, _) => CopyResult();
+        copy.Click += (_, _) =>
+        {
+            var mode = Host?.Options.CopyMode ?? 0;
+            if (mode == 2) Host?.CopyAndReturn();
+            else CopyResult(mode);
+        };
     }
 
     public void SetSavedInstruction(string value)
@@ -1144,7 +1216,7 @@ internal sealed partial class TextItemView : UserControl
         activeRequest = request;
         Parent?.Parent?.Invalidate();
         cancel.Visible = cancel.Enabled = true;
-        edit.Enabled = proofread.Enabled = markdown.Enabled = runSavedInstruction.Enabled = result.Enabled = false;
+        edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = result.Enabled = false;
         UpdateResultActions();
         status.Text = scope.IsSelection ? "選択範囲を編集中…" : "本文を編集中…";
         string? edited = null;
@@ -1169,12 +1241,13 @@ internal sealed partial class TextItemView : UserControl
                 activeRequest = null;
                 Parent?.Parent?.Invalidate();
                 cancel.Visible = false;
-                edit.Enabled = proofread.Enabled = markdown.Enabled = runSavedInstruction.Enabled = result.Enabled = true;
+                edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = result.Enabled = true;
                 if (request.IsCancellationRequested)
                     status.Text = "AI編集を中止しました";
                 else if (edited is not null)
                 {
                     // A completed request records one state, even if multiple patches were applied.
+                    var before = result.Text;
                     var editedText = scope.ComposeResult(edited);
                     RecordVersion(editedText);
                     history.Record(new TextEditState(editedText, true));
@@ -1185,6 +1258,7 @@ internal sealed partial class TextItemView : UserControl
                     WorkspaceChanged?.Invoke();
                     status.Text = edited == scope.Input ? "変更なし"
                         : scope.IsSelection ? "選択範囲を編集しました" : "編集結果を確認してください";
+                    MarkChanges(before, editedText);
                 }
                 else
                     status.Text = error is null ? "編集に失敗しました" : $"編集に失敗しました。{error}";
@@ -1318,6 +1392,19 @@ internal sealed partial class TextItemView : UserControl
 
     internal bool HandleShortcut(Keys keys)
     {
+        if (difference is null && !Processing && changes.Count > 0)
+        {
+            if (keys == Keys.F7 || keys == (Keys.Shift | Keys.F7))
+            {
+                GoToChange(keys != Keys.F7);
+                return true;
+            }
+            if (keys == (Keys.Control | Keys.R) && currentChange >= 0)
+            {
+                RestoreMarked(currentChange);
+                return true;
+            }
+        }
         if (difference is not null && keys == (Keys.Control | Keys.R))
         {
             RevertChange();
@@ -1364,7 +1451,7 @@ internal sealed partial class TextItemView : UserControl
             comparison = "";
             if (numbers is not null) numbers.Visible = true;
             result.Visible = true;
-            edit.Enabled = proofread.Enabled = markdown.Enabled = runSavedInstruction.Enabled = true;
+            edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = true;
             compare.SetDescription("差分を表示 (Ctrl+Shift+D)");
             status.Text = "";
             UpdateResultActions();
@@ -1372,7 +1459,8 @@ internal sealed partial class TextItemView : UserControl
             return;
         }
         RecordPendingManualEdit();
-        var (lines, isCoarse) = TextDiff.Compare(baseline ?? original, result.Text);
+        var (lines, isCoarse) = review is not null && reviewBase == (baseline ?? original)
+            ? (review, coarseReview) : TextDiff.Compare(baseline ?? original, result.Text);
         if (lines.All(line => line.Kind == DiffKind.Context))
         {
             status.Text = "変更はありません。";
@@ -1420,7 +1508,7 @@ internal sealed partial class TextItemView : UserControl
         result.Visible = false;
         canvas.Controls.Add(text);
         text.BringToFront();
-        edit.Enabled = proofread.Enabled = markdown.Enabled = runSavedInstruction.Enabled = false;
+        edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = false;
         undo.Enabled = redo.Enabled = versions.Enabled = false;
         compare.SetDescription("本文に戻る (Esc)");
         status.Text = $"{label}との差分{(isCoarse ? "（集約）" : "")}  ·  Ctrl+R で変更を戻す  ·  Esc で編集";
@@ -1429,19 +1517,28 @@ internal sealed partial class TextItemView : UserControl
         text.ScrollToCaret();
     }
 
-    internal bool CopyResult()
+    internal bool CopyResult(int mode = 0)
     {
-        var text = result.Text;
-        if (!copy.Enabled || text.Length == 0)
+        var text = mode switch
+        {
+            1 => difference is null ? result.SelectedText : "",
+            3 => original,
+            _ => result.Text
+        };
+        if (Processing || text.Length == 0)
+        {
+            status.Text = "コピー対象がありません";
             return false;
+        }
 
         try
         {
-            Clipboard.SetText(text, TextDataFormat.UnicodeText);
+            if (mode == 4) CopyMarkdown(text);
+            else Clipboard.SetText(text, TextDataFormat.UnicodeText);
             status.Text = difference is null ? "結果をコピーしました" : "本文をコピーしました  /  Esc で戻る";
             return true;
         }
-        catch (ExternalException)
+        catch (Exception ex) when (ex is ExternalException or ArgumentException or InvalidOperationException)
         {
             status.Text = "クリップボードにコピーできませんでした";
             return false;
@@ -1451,6 +1548,13 @@ internal sealed partial class TextItemView : UserControl
 
 internal sealed class ImageOcrConsentDialog : Form
 {
+    internal void ShowTarget(Bitmap target)
+    {
+        ClientSize = new Size(ClientSize.Width, ClientSize.Height + 180);
+        Controls.Add(new PictureBox { Image = target, Dock = DockStyle.Top, Height = 180,
+            SizeMode = PictureBoxSizeMode.CenterImage, AccessibleName = "送信画像の確認" });
+    }
+
     public ImageOcrConsentDialog(Uri endpoint, bool dark, string target = "いま開いている画像全体")
     {
         Text = "画像の送信を確認";
