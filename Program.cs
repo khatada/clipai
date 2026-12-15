@@ -352,12 +352,26 @@ internal sealed class PreviewForm : Form
             }
 
             // Some screenshot tools publish PNG without a Windows bitmap format.
+            var unreadablePng = false;
             if (clipboard?.GetData("PNG", autoConvert: false) is Stream png)
             {
-                using (png)
-                using (var decoded = Image.FromStream(png))
-                    AddItem("画像", CreateImageView(new Bitmap(decoded)));
-                return;
+                Bitmap? image = null;
+                try
+                {
+                    using (png)
+                    using (var decoded = Image.FromStream(png))
+                        image = new Bitmap(decoded);
+                }
+                catch (Exception ex) when (ex is ArgumentException or ExternalException or IOException)
+                {
+                    unreadablePng = true;
+                }
+
+                if (image is not null)
+                {
+                    AddItem("画像", CreateImageView(image));
+                    return;
+                }
             }
 
             if (clipboard?.GetData(DataFormats.UnicodeText, autoConvert: true) is string { Length: > 0 } text)
@@ -366,7 +380,8 @@ internal sealed class PreviewForm : Form
                 return;
             }
 
-            status.Text = "クリップボードに画像やテキストがありません";
+            status.Text = unreadablePng ? "クリップボードの画像を読み込めませんでした"
+                : "クリップボードに画像やテキストがありません";
         }
         catch (ExternalException)
         {
