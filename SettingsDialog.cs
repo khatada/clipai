@@ -113,7 +113,7 @@ internal sealed class SettingsDialog : Form
             if (!clearKey.Checked && key.Length == 0 && input.SameEndpoint(current.Llm))
                 key = current.Llm.ApiKey;
 
-            SelectedSettings = new AppSettings(dark.Checked, transparent.Checked) {
+            SelectedSettings = current with { DarkMode = dark.Checked, TransparentBackground = transparent.Checked,
                 Position = current.Position, CopyMode = copyMode.SelectedIndex, HideSelectionTools = !selection.Checked,
                 Llm = input with { ApiKey = key },
                 SavedInstruction = string.Join(Environment.NewLine, savedInstruction.Lines.Select(line => line.Trim()).Where(line => line.Length > 0).Distinct())
