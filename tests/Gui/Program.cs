@@ -71,7 +71,7 @@ internal static class Program
         var editor = Find<TextBox>(firstTextTab, box => box.AccessibleName == "本文");
         void CheckEditorEdges()
         {
-            var origin = firstTextTab.PointToClient(editor.PointToScreen(Point.Empty));
+            var origin = firstTextTab.PointToClient(editor.Parent!.PointToScreen(editor.Location));
             Equal(Point.Empty, origin, "Body starts at the tab client origin");
             Equal(firstTextTab.ClientSize.Width, editor.Width, "Body spans full tab width");
         }
