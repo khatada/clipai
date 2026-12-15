@@ -46,10 +46,10 @@ internal static class InlineDiff
                 foreach (var block in diff.DiffBlocks)
                 {
                     if (spans.Count >= 256) return spans;
-                    if (block.DeleteCount > 0)
-                        spans.Add(Range(first + i, oldOffsets, block.DeleteStartA, block.DeleteCount));
-                    if (block.InsertCount > 0)
-                        spans.Add(Range(added + i, newOffsets, block.InsertStartB, block.InsertCount));
+                    if (block.DeleteCountA > 0)
+                        spans.Add(Range(first + i, oldOffsets, block.DeleteStartA, block.DeleteCountA));
+                    if (block.InsertCountB > 0)
+                        spans.Add(Range(added + i, newOffsets, block.InsertStartB, block.InsertCountB));
                 }
             }
         }
