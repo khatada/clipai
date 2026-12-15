@@ -443,6 +443,8 @@ internal static class Program
             {
                 if (dialog is null)
                     throw new InvalidOperationException("The image consent dialog did not open.");
+                var thumbnail = Find<PictureBox>(dialog, p => p.AccessibleName == "送信画像の確認");
+                Equal(true, thumbnail.Image is { Width: <= 460, Height: <= 180 }, "Consent includes a bounded preview");
                 Equal(true, Find<Label>(dialog).Text.Contains("https://example.invalid/api/v1/responses", StringComparison.Ordinal),
                     "Consent shows the actual endpoint");
                 Click(dialog, send ? "送信して文字抽出" : "キャンセル");
@@ -548,6 +550,23 @@ internal static class Program
                 Equal("# Local", imported.Text, "File import");
                 PasteResult(imported, "work copy");
                 Equal("# Local", File.ReadAllText(file), "File untouched");
+                var previousSize = window.Size;
+                using (var sample = new Bitmap(70, 50))
+                {
+                    sample.SetPixel(1, 1, Color.SeaGreen);
+                    var path = Path.Combine(dir, "sample.png");
+                    sample.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                    var importImage = window.ImportFileAsync(path);
+                    WaitForUi(() => importImage.IsCompleted);
+                    importImage.GetAwaiter().GetResult();
+                    File.Delete(path);
+                    Equal(sample.Size, Find<ScreenshotView>(tabs.SelectedTab!).Image!.Size, "Image is a detached work copy");
+                    Clipboard.SetImage(sample);
+                    window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Q);
+                    Equal(true, window.Text.Contains("クイック操作", StringComparison.Ordinal), "Compact mode");
+                    window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Q);
+                    Equal(previousSize, window.Size, "Exit compact mode");
+                }
                 window.Size = new Size(760, 450);
                 window.Close();
             }
@@ -768,6 +787,8 @@ internal static class Program
             var appHost = Path.ChangeExtension(typeof(Program).Assembly.Location, ".exe");
             var shortcut = ClipboardActivation.InstallShortcut(directory.FullName, appHost);
             Equal(true, File.Exists(shortcut), "Windows shortcut was saved");
+            var quickShortcut = ClipboardActivation.InstallShortcut(directory.FullName, appHost, true);
+            Equal(true, quickShortcut != shortcut && File.Exists(quickShortcut), "Independent quick shortcut");
 
             using (var store = new WorkspaceStore(directory.FullName))
                 store.Save(new WorkspaceSnapshot(0, 2, [new WorkspaceItem("テキスト 1", "保存済み", "", "", false, null)],
@@ -794,6 +815,9 @@ internal static class Program
                     var warm = WaitForTabs(directory.FullName, first, 3);
                     Equal(true, warm.Items[2].ImageId.HasValue, "Existing window imports the image");
                     Equal(2, warm.SelectedIndex, "Existing window selects the new image tab");
+                    ClipboardActivation.ForwardImport(instance, true);
+                    var compact = WaitForTabs(directory.FullName, first, 4);
+                    Equal(true, compact.Items[3].ImageId.HasValue, "Quick request uses running window");
                 }
                 finally
                 {
