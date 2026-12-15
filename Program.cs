@@ -124,6 +124,7 @@ internal sealed partial class PreviewForm : Form
         tools.Controls.AddRange([addItem, settings, saveStatus, status]);
         SetupCommands();
         SetupWorkspace();
+        SetupBatch();
         tabs.CloseRequested += CloseTab;
         settings.Click += (_, _) => ShowSettings();
         tabs.DrawItem += DrawTab;
@@ -207,6 +208,8 @@ internal sealed partial class PreviewForm : Form
     private void CloseTab(int index)
     {
         var tab = tabs.TabPages[index];
+        if (pinned.Contains(tab) || floating.ContainsKey(tab)) return;
+        marked.Remove(tab);
         Remember(tab);
         tabs.TabPages.RemoveAt(index);
         RefreshToolbar();
@@ -264,7 +267,7 @@ internal sealed partial class PreviewForm : Form
         }
     }
 
-    private void ShowSettings()
+    internal void ShowSettings()
     {
         using var dialog = new SettingsDialog(appearance, InstallImportShortcut);
         if (dialog.ShowDialog(this) != DialogResult.OK)
@@ -347,7 +350,7 @@ internal sealed partial class PreviewForm : Form
             TextItemView => "T",
             _ => "▧"
         } : page.Tag is WorkspaceItem { ImageId: null } ? "T" : "▧";
-        TextRenderer.DrawText(e.Graphics, $"{marker}  {page.Text}", tabs.Font, caption, tabs.ForeColor, flags);
+        TextRenderer.DrawText(e.Graphics, $"{(marked.Contains(page) ? "✓" : "")}{(pinned.Contains(page) ? "◆" : "")}{(Temporary(page) ? "一時 " : "")}{marker}  {page.Text}", tabs.Font, caption, tabs.ForeColor, flags);
         TextRenderer.DrawText(e.Graphics, "×", tabs.Font, close, tabs.ForeColor,
             flags | TextFormatFlags.HorizontalCenter);
         if ((e.State & DrawItemState.Focus) != 0)
@@ -380,14 +383,16 @@ internal sealed partial class PreviewForm : Form
         }
     }
 
-    private void AddClipboardItem()
+    private void AddClipboardItem() => ImportClipboard(false);
+
+    internal void ImportClipboard(bool temporary)
     {
         try
         {
             var clipboard = Clipboard.GetDataObject();
             if (clipboard?.GetData(DataFormats.Bitmap, autoConvert: true) is Image bitmap)
             {
-                AddItem("画像", CreateImageView(bitmap));
+                AddItem("画像", CreateImageView(bitmap), temporary: temporary);
                 return;
             }
 
@@ -409,14 +414,14 @@ internal sealed partial class PreviewForm : Form
 
                 if (image is not null)
                 {
-                    AddItem("画像", CreateImageView(image));
+                    AddItem("画像", CreateImageView(image), temporary: temporary);
                     return;
                 }
             }
 
             if (clipboard?.GetData(DataFormats.UnicodeText, autoConvert: true) is string { Length: > 0 } text)
             {
-                AddItem("テキスト", new TextItemView(text, editText));
+                AddItem("テキスト", new TextItemView(text, editText), temporary: temporary);
                 return;
             }
 
@@ -439,11 +444,11 @@ internal sealed partial class PreviewForm : Form
             var select = tabs.SelectedTab?.Controls.Contains(origin) == true;
             var initial = new WorkspaceItem("", text, "", text, true, null);
             var output = new TextItemView(text, editText, initial);
-            AddItem("抽出テキスト", output, select);
+            AddItem("抽出テキスト", output, select, origin.IsTemporary);
             ConnectOcr(origin, output);
-        }, id);
+        }, id) { OwnerWindow = this };
 
-    private void AddItem(string label, Control view, bool select = true)
+    private void AddItem(string label, Control view, bool select = true, bool temporary = false)
     {
         var name = view switch
         {
@@ -452,7 +457,7 @@ internal sealed partial class PreviewForm : Form
             _ => ""
         };
         var number = nextItemNumber++;
-        AttachItem(name.Length == 0 ? $"{label} {number}" : name, view, select: select);
+        AttachItem(temporary ? "一時" : name.Length == 0 ? $"{label} {number}" : name, view, select: select, temporary: temporary);
         if (select && tabs.SelectedTab is { } page && previousWindow != IntPtr.Zero &&
             GetWindowThreadProcessId(previousWindow, out var pid) != 0 && pid != Environment.ProcessId)
             origins[page] = (previousWindow, pid);
@@ -461,14 +466,18 @@ internal sealed partial class PreviewForm : Form
         ScheduleWorkspaceSave();
     }
 
-    private void AttachItem(string title, Control? view, WorkspaceItem? deferredImage = null, bool select = true)
+    private void AttachItem(string title, Control? view, WorkspaceItem? deferredImage = null, bool select = true, bool temporary = false)
     {
         if (view is TextItemView textView)
         {
+            textView.OwnerWindow = this;
+            textView.IsTemporary = temporary;
+            textView.ApplyEditorOptions(appearance, true);
             textView.SetSavedInstruction(appearance.SavedInstruction);
             textView.WorkspaceChanged += ScheduleWorkspaceSave;
         }
-        var item = new TabPage(title) { ToolTipText = title, Tag = deferredImage };
+        if (view is ImageItemView image) image.IsTemporary = temporary;
+        var item = new TabPage(title) { Name = temporary ? "private" : "", ToolTipText = title, Tag = deferredImage };
         if (view is not null)
             item.Controls.Add(view);
         if (DarkMode)
@@ -489,6 +498,8 @@ internal sealed partial class PreviewForm : Form
             page.Controls.Count != 0)
             return;
         var view = new TextItemView(item.Source!, editText, item);
+        view.OwnerWindow = this;
+        view.ApplyEditorOptions(appearance, true);
         view.SetSavedInstruction(appearance.SavedInstruction);
         view.WorkspaceChanged += ScheduleWorkspaceSave;
         page.Controls.Add(view);
@@ -525,7 +536,7 @@ internal sealed partial class PreviewForm : Form
             workspaceReady = true;
             MaterializeText();
             RefreshToolbar();
-            return tabs.TabCount > 0;
+            return snapshot is not null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or ExternalException)
         {
@@ -676,7 +687,8 @@ internal sealed partial class PreviewForm : Form
         {
             foreach (TabPage tab in tabs.TabPages)
             {
-                var view = tab.Controls.Count > 0 ? tab.Controls[0] : null;
+                if (Temporary(tab)) continue;
+                var view = View(tab);
                 if (view is ImageItemView image)
                 {
                     // The writer owns these copies. The live image can still be painted or closed.
@@ -698,7 +710,7 @@ internal sealed partial class PreviewForm : Form
             return null;
         }
 
-        var snapshot = new WorkspaceSnapshot(tabs.SelectedIndex, nextItemNumber, items);
+        var snapshot = new WorkspaceSnapshot(Math.Max(0, tabs.TabPages.Cast<TabPage>().Take(tabs.SelectedIndex).Count(t => !Temporary(t))), nextItemNumber, items);
         var imageIds = items.Select(item => item.ImageId).OfType<Guid>().ToHashSet();
         workspaceDirty = false;
         var retained = closed.Select(entry => entry.Item.ImageId).OfType<Guid>().ToArray();
@@ -748,7 +760,7 @@ internal sealed partial class PreviewForm : Form
     }
 }
 
-internal sealed class ImageItemView : UserControl
+internal sealed partial class ImageItemView : UserControl
 {
     internal bool Processing { get; private set; }
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -757,7 +769,11 @@ internal sealed class ImageItemView : UserControl
     private readonly Label feedback;
     internal bool ImageKey(Keys key)
     {
-        if (key == Keys.Escape) preview.ResetSelection();
+        if (key == (Keys.Control | Keys.Z)) Replay(cursor - 1);
+        else if (key == (Keys.Control | Keys.Y)) Replay(cursor + 1);
+        else if (key is Keys.A or Keys.R or Keys.H or Keys.T or Keys.B or Keys.N or Keys.C)
+            Annotate(key switch { Keys.A => "矢印", Keys.R => "四角形", Keys.H => "蛍光ペン", Keys.T => "文字", Keys.B => "黒塗り", Keys.N => "連番", _ => "切り抜き" });
+        else if (key == Keys.Escape) preview.ResetSelection();
         else if (key == (Keys.Control | Keys.C)) CopyImage();
         else if (key == (Keys.Control | Keys.D0)) preview.ToggleScale();
         else return false;
@@ -773,12 +789,17 @@ internal sealed class ImageItemView : UserControl
         }
         try
         {
+            void Write(Image pixels)
+            {
+                if (OwnerWindow is null) Clipboard.SetImage(pixels);
+                else OwnerWindow.WriteClipboard(() => Clipboard.SetImage(pixels), IsTemporary);
+            }
             if (preview.RegionPixels.IsEmpty)
-                Clipboard.SetImage(Image);
+                Write(Image);
             else
             {
                 using var cropped = preview.Snapshot(preview.Target);
-                Clipboard.SetImage(cropped);
+                Write(cropped);
             }
             feedback.Text = preview.RegionPixels.IsEmpty ? "画像をコピーしました" : "選択範囲をコピーしました";
             return true;
@@ -790,8 +811,8 @@ internal sealed class ImageItemView : UserControl
         }
     }
 
-    public Guid Id { get; }
-    public Image Image { get; }
+    public Guid Id { get; private set; }
+    public Image Image { get; private set; }
     internal FlowLayoutPanel ActionBar { get; } = new()
     {
         AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(8, 0, 0, 0)
@@ -837,6 +858,8 @@ internal sealed class ImageItemView : UserControl
             cropMenu = new ContextMenuStrip();
             cropMenu.Items.Add("選択範囲をコピー", null, (_, _) => CopyImage());
             cropMenu.Items.Add("選択範囲をOCR…", null, (_, _) => ocr.PerformClick()).Enabled = ocr.Enabled;
+            foreach (var kind in Actions)
+                cropMenu.Items.Add(kind, null, (_, _) => Annotate(kind));
             cropMenu.Show(preview, new Point(preview.SelectionCorner.X, Math.Max(0, preview.SelectionCorner.Y - 50)));
         };
         Disposed += (_, _) => cropMenu?.Dispose();
@@ -890,6 +913,7 @@ internal sealed class ImageItemView : UserControl
             ocr.Enabled = false;
             cancel.Visible = cancel.Enabled = true;
             status.Text = "AIで文字を抽出中…";
+            usage = RequestUsage.Start();
             string? extracted = null;
             string message;
             try
@@ -919,6 +943,7 @@ internal sealed class ImageItemView : UserControl
                 message = ex is OperationCanceledException ? "文字抽出がタイムアウトしました" : ex.Message;
             }
 
+            usage.Stop();
             try
             {
                 await InvokeAsync(() =>
@@ -948,8 +973,8 @@ internal sealed class ImageItemView : UserControl
             lifetime.Cancel();
             lifetime.Dispose();
             ActionBar.Dispose();
-            if (!KeepPixels)
-                image.Dispose();
+            if (source != Image) source?.Dispose();
+            if (!KeepPixels) Image.Dispose();
         };
     }
 }
@@ -1054,6 +1079,13 @@ internal sealed partial class TextItemView : UserControl
         result.Dock = DockStyle.Fill;
         result.ScrollBars = ScrollBars.Both;
         result.WordWrap = false;
+        result.HandleCreated += (_, _) => ApplyTabWidth();
+        result.MouseWheel += (_, e) =>
+        {
+            if (!ModifierKeys.HasFlag(Keys.Control)) return;
+            if (e is HandledMouseEventArgs args) args.Handled = true;
+            ChangeFont(result.Font.Name, result.Font.SizeInPoints + Math.Sign(e.Delta));
+        };
         result.Text = initialText;
         canvas.Controls.Add(result);
         layout.Controls.Add(canvas, 0, 0);
@@ -1133,6 +1165,7 @@ internal sealed partial class TextItemView : UserControl
         {
             lifetime.Cancel();
             lifetime.Dispose();
+            editorFont?.Dispose();
             popup?.Dispose();
             versionMenu?.Dispose();
             ActionBar.Dispose();
@@ -1188,8 +1221,9 @@ internal sealed partial class TextItemView : UserControl
         runSavedInstruction.Visible = presets.Length > 0;
     }
 
-    private async Task RunEditAsync(string editInstruction)
+    private async Task RunEditAsync(string editInstruction, bool question = false)
     {
+        if (Processing || difference is not null) return;
         if (string.IsNullOrWhiteSpace(editInstruction))
         {
             status.Text = "編集指示を入力してください";
@@ -1197,8 +1231,9 @@ internal sealed partial class TextItemView : UserControl
         }
 
         RecordPendingManualEdit();
-        if (editInstruction.Length <= 4096)
+        if (!IsTemporary && editInstruction.Length <= 4096)
         {
+            if (!question && Host is { } owner) owner.LastInstruction = editInstruction;
             prompts.Remove(editInstruction);
             prompts.Insert(0, editInstruction);
             if (prompts.Count > 20)
@@ -1229,13 +1264,17 @@ internal sealed partial class TextItemView : UserControl
         string? error = null;
         try
         {
-            edited = await editText(scope.Input, editInstruction, request.Token).ConfigureAwait(false);
+            failed = null;
+            usage = RequestUsage.Start();
+            edited = question ? await PatchAgent.EditAsync(scope.Input, editInstruction, Host!.Options.Llm, request.Token, question: true).ConfigureAwait(false)
+                : await editText(scope.Input, editInstruction, request.Token).ConfigureAwait(false);
         }
         catch (Exception) when (request.IsCancellationRequested) { }
         catch (Exception ex)
         {
             error = ex.Message;
         }
+        usage.Stop();
 
         try
         {
@@ -1250,12 +1289,17 @@ internal sealed partial class TextItemView : UserControl
                 edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = result.Enabled = true;
                 if (request.IsCancellationRequested)
                     status.Text = "AI編集を中止しました";
+                else if (edited is not null && question)
+                {
+                    Host?.OpenRelated(this, "回答", edited);
+                    status.Text = "回答を別タブに開きました";
+                }
                 else if (edited is not null)
                 {
                     // A completed request records one state, even if multiple patches were applied.
                     var before = result.Text;
                     var editedText = scope.ComposeResult(edited);
-                    RecordVersion(editedText);
+                    RecordVersion(editedText, editInstruction);
                     history.Record(new TextEditState(editedText, true));
                     if (scope.IsSelection)
                         RestoreResult(selectionStart, edited.Length);
@@ -1267,7 +1311,10 @@ internal sealed partial class TextItemView : UserControl
                     MarkChanges(before, editedText);
                 }
                 else
+                {
                     status.Text = error is null ? "編集に失敗しました" : $"編集に失敗しました。{error}";
+                    failed = (result.Text, selectionStart, scope.IsSelection ? scope.Input.Length : 0, editInstruction, question, status.Text);
+                }
 
                 UpdateResultActions();
             }, lifetimeToken);
@@ -1339,7 +1386,7 @@ internal sealed partial class TextItemView : UserControl
         }
     }
 
-    private void RecordVersion(string text)
+    private void RecordVersion(string text, string prompt)
     {
         var previous = aiVersions ?? [];
         var number = previous.Length == 0 ? 1 : previous[^1].Number + 1;
@@ -1350,7 +1397,7 @@ internal sealed partial class TextItemView : UserControl
                characters + previous[start - 1].Text.Length <= 2_000_000)
             characters += previous[--start].Text.Length;
 
-        aiVersions = [.. previous.AsSpan(start), new AiVersion(number, text)];
+        aiVersions = [.. previous.AsSpan(start), new AiVersion(number, text, IsTemporary || prompt.Length > 4096 ? null : prompt, DateTimeOffset.Now)];
     }
 
     private void ShowVersions()
@@ -1370,6 +1417,11 @@ internal sealed partial class TextItemView : UserControl
             {
                 var version = aiVersions[i];
                 AddVersionItem(menu, $"AI編集 {version.Number}", version.Text);
+                if (menu.Items[menu.Items.Count - 1] is ToolStripMenuItem item)
+                {
+                    item.ShortcutKeyDisplayString = $"{version.Created:MM/dd HH:mm} {version.Name}";
+                    item.ToolTipText = version.Instruction ?? "";
+                }
             }
         AddVersionItem(menu, "取り込んだ原文", original);
         menu.Show(versions, new Point(0, versions.Height));
@@ -1418,7 +1470,11 @@ internal sealed partial class TextItemView : UserControl
         }
         if (difference is null && !Processing)
         {
-            if (keys == (Keys.Control | Keys.F)) FindText(true);
+            if (keys == Keys.Escape && findBar is not null) { HideSearch(); result.Focus(); }
+            else if (keys == Keys.F4) Repeat();
+            else if (keys == (Keys.Control | Keys.H)) InlineSearch(true);
+            else if (keys == (Keys.Control | Keys.F)) InlineSearch(false);
+            else if (navigate is not null && (keys == Keys.F3 || keys == (Keys.Shift | Keys.F3))) navigate(keys != Keys.F3);
             else if (keys == Keys.F3 || keys == (Keys.Shift | Keys.F3)) FindText(false, keys != Keys.F3);
             else if (keys == (Keys.Alt | Keys.Z)) ToggleWrap();
             else if (keys == (Keys.Control | Keys.L)) ToggleNumbers();
@@ -1539,8 +1595,13 @@ internal sealed partial class TextItemView : UserControl
 
         try
         {
-            if (mode == 4) CopyMarkdown(text);
-            else Clipboard.SetText(text, TextDataFormat.UnicodeText);
+            void Write()
+            {
+                if (mode == 4) CopyMarkdown(text);
+                else Clipboard.SetText(text, TextDataFormat.UnicodeText);
+            }
+            if (Host is null) Write();
+            else Host.WriteClipboard(Write, IsTemporary);
             status.Text = difference is null ? "結果をコピーしました" : "本文をコピーしました  /  Esc で戻る";
             return true;
         }
@@ -1633,12 +1694,14 @@ internal static class ScreenshotOcr
             }
         });
 
+        RequestUsage.Current.Value?.Call(model);
         using var response = await (client ?? Client).SendAsync(request, token);
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"LLM API が HTTP {(int)response.StatusCode} を返しました。画像入力対応モデルを確認してください。");
 
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
         var root = json.RootElement;
+        RequestUsage.Current.Value?.Observe(root);
         if (!root.TryGetProperty("status", out var status) || status.GetString() != "completed" ||
             !root.TryGetProperty("output", out var output) || output.ValueKind != JsonValueKind.Array)
             throw new InvalidOperationException("LLM API の文字抽出が完了しませんでした。");
