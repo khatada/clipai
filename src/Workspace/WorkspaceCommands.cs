@@ -17,10 +17,6 @@ internal sealed partial class PreviewForm
 
     private void SetupCommands()
     {
-        var commands = new IconButton("\uE712", "コマンドを検索 (Ctrl+K)");
-        commands.Click += (_, _) => Palette();
-        tools.Controls.Add(commands);
-        tools.Controls.SetChildIndex(commands, 2);
         tabs.ShowToolTips = true;
         tabs.MouseDoubleClick += (_, e) =>
         {
@@ -164,8 +160,7 @@ internal sealed partial class PreviewForm
             case Keys.Control | Keys.N: NewDraft(); break;
             case Keys.Control | Keys.Shift | Keys.Q: ToggleQuick(); break;
             case Keys.Control | Keys.Alt | Keys.T: DuplicateTab(); break;
-            case Keys.Control | Keys.K: Palette(); break;
-            case Keys.Control | Keys.P: Palette(true); break;
+            case Keys.Control | Keys.P: SearchTabs(); break;
             case Keys.Control | Keys.Shift | Keys.Enter: CopyAndReturn(); break;
             case Keys.Control | Keys.Shift | Keys.T: Reopen(); break;
             case Keys.F2: RenameTab(); break;
@@ -179,40 +174,13 @@ internal sealed partial class PreviewForm
         return true;
     }
 
-    private void Palette(bool onlyTabs = false)
+    private void SearchTabs()
     {
         var actions = new List<(string, Action)>();
-        if (!onlyTabs)
-        {
-            actions.Add(("一時タブ  Ctrl+Shift+N", () => WorkspaceKey(Keys.Control | Keys.Shift | Keys.N)));
-            actions.Add(("一時取り込み  Ctrl+Alt+V", () => ImportClipboard(true)));
-            actions.Add(("形式を指定して取り込み", PickFormat));
-            actions.Add(("クリップボードを元に戻す", RestoreClipboard));
-            actions.Add(("選択タブの操作", BatchMenu));
-            actions.Add(("集中表示  F11", ToggleCompact));
-            if (tabs.SelectedTab is { } current)
-            {
-                actions.Add(("別ウィンドウへ", () => Detach(current)));
-                if (View(current) is ImageItemView image) image.PictureCommands(actions);
-                if (View(current) is TextItemView text)
-                    actions.Add(("クリップボードを追記", () => { if (Separator() is { } s) text.Append(s); }));
-            }
-            actions.Add(("新規タブ  Ctrl+N", NewDraft));
-            actions.Add(("タブ複製  Ctrl+Alt+T", DuplicateTab));
-            actions.Add(("クイック操作切替  Ctrl+Shift+Q", ToggleQuick));
-            actions.Add(("取り込み  Ctrl+Shift+V", AddClipboardItem));
-            actions.Add(("コピーして戻る  Ctrl+Shift+Enter", CopyAndReturn));
-            actions.Add(("タブ名を変更  F2", RenameTab));
-            actions.Add(("閉じたタブを復元  Ctrl+Shift+T", Reopen));
-            actions.Add(("閉じたタブの履歴を消去", () => ClearClosed(true)));
-            actions.Add(("設定", ShowSettings));
-            if (tabs.SelectedTab?.Controls.OfType<TextItemView>().FirstOrDefault() is { } editor)
-                editor.AddCommands(actions);
-        }
         foreach (TabPage page in tabs.TabPages)
             actions.Add(($"タブ {tabs.TabPages.IndexOf(page) + 1}  {page.Text}",
                 () => { if (tabs.TabPages.Contains(page)) tabs.SelectedTab = page; }));
-        QuickDialog.Choose(this, onlyTabs ? "タブ検索" : "コマンド検索", actions);
+        QuickDialog.Choose(this, "タブ検索", actions);
     }
 }
 

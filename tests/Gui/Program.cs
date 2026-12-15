@@ -744,7 +744,20 @@ internal static class Program
         Click(window, "クリップボードから追加");
         Choose(Keys.Control | Keys.P, "first");
         Equal(page, tabs.SelectedTab, "Search tabs by title");
-        Choose(Keys.Control | Keys.K, "小文字");
+        body.SelectAll();
+        MenuClick(window, "変換", "小文字");
+        EditSettings(window, dialog =>
+        {
+            Find<CheckBox>(dialog, b => b.Text == "右端で折り返す").Checked = true;
+            Find<CheckBox>(dialog, b => b.Text == "行番号を表示").Checked = true;
+            Find<NumericUpDown>(dialog, n => n.AccessibleName == "文字サイズ").Value = 15;
+            Find<NumericUpDown>(dialog, n => n.AccessibleName == "タブ幅").Value = 8;
+        }, accept: true);
+        Equal(15f, body.Font.SizeInPoints, "Font applies immediately");
+        Equal(8, window.Options.TabColumns, "Editor tab stops");
+        EditSettings(window, dialog =>
+            Find<CheckBox>(dialog, b => b.Text == "右端で折り返す").Checked = false, accept: false);
+        Equal(true, body.WordWrap, "Cancel preserves wrapping");
         window.BeginInvoke((Action)(() =>
         {
             var dialog = Application.OpenForms.Cast<Form>().Single(form => form.Text == "タブ名を変更");
@@ -776,9 +789,9 @@ internal static class Program
         var path = Path.Combine(Path.GetTempPath(), $"clipai-{Guid.NewGuid():N}.ini");
         try
         {
-            var settings = new AppSettings() { SavedInstruction = "a=b\\c\r\n二番目=2\r\n#3" };
+            var settings = new AppSettings() { Wrap = true, LineNumbers = true, Points = 15, TabColumns = 8, BodyFont = "Segoe UI", SavedInstruction = "a=b\\c\r\n二番目=2\r\n#3" };
             settings.Save(path);
-            Equal(settings.SavedInstruction, AppSettings.Load(path)?.SavedInstruction, "Multiple INI instructions");
+            Equal(settings, AppSettings.Load(path)!, "INI includes display options and multiple instructions");
         }
         finally { File.Delete(path); }
 
@@ -786,7 +799,7 @@ internal static class Program
         {
             window.BeginInvoke((Action)(() =>
             {
-                var dialog = Application.OpenForms.Cast<Form>().Single(form => form.Text is "コマンド検索" or "タブ検索");
+                var dialog = Application.OpenForms.Cast<Form>().Single(form => form.Text == "タブ検索");
                 Find<TextBox>(dialog).Text = query;
                 Equal(1, Find<ListBox>(dialog).Items.Count, "Filtered command");
                 dialog.DialogResult = DialogResult.OK;
@@ -1441,14 +1454,23 @@ internal static class Program
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
+    private static void MenuClick(Form window, string group, string caption)
+    {
+        var bar = window.MainMenuStrip!;
+        var top = bar.Items.OfType<ToolStripMenuItem>().Single(item => item.Text!.StartsWith(group, StringComparison.Ordinal));
+        top.ShowDropDown();
+        var command = top.DropDownItems.OfType<ToolStripMenuItem>().Single(item => item.Text!.StartsWith(caption, StringComparison.Ordinal));
+        Equal(true, command.Enabled, caption);
+        top.HideDropDown();
+        command.PerformClick();
+        Application.DoEvents();
+    }
+
     private static void Click(Control root, string caption)
     {
         if (caption is "Markdown化" or "Markdownプレビュー")
         {
-            var commands = new List<(string Name, Action Run)>();
-            Find<TextItemView>(root).AddCommands(commands);
-            commands.Single(c => c.Name.StartsWith(caption, StringComparison.Ordinal)).Run();
-            Application.DoEvents();
+            MenuClick(root.FindForm()!, caption == "Markdown化" ? "AI" : "表示", caption);
             return;
         }
         var button = FindAction(root, caption);

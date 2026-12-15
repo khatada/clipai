@@ -77,6 +77,7 @@ internal sealed partial class TextItemView
         {
             if (result.WordWrap != options.Wrap) ToggleWrap();
             if ((numbers is not null) != options.LineNumbers) ToggleNumbers();
+            if (numbers is not null) numbers.Visible = difference is null;
         }
     }
 
@@ -88,7 +89,11 @@ internal sealed partial class TextItemView
             editorFont = new Font(name, Math.Clamp(points, 7, 48), FontStyle.Regular, GraphicsUnit.Point);
             result.Font = editorFont;
             old?.Dispose();
-            numbers?.Invalidate();
+            if (numbers is not null)
+            {
+                numbers.Width = result.Font.Height * 4;
+                numbers.Invalidate();
+            }
         }
         catch (ArgumentException) { status.Text = "フォントを使用できません"; }
     }

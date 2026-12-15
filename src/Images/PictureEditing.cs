@@ -14,16 +14,6 @@ internal sealed partial class ImageItemView
 
     internal void SetCompact(bool value) => feedback.Visible = !value;
 
-    internal void PictureCommands(List<(string, Action)> commands)
-    {
-        foreach (var kind in Actions)
-            commands.Add(("画像  " + kind, () => Annotate(kind)));
-        commands.Add(("画像編集を取り消す", () => Replay(cursor - 1)));
-        commands.Add(("画像編集をやり直す", () => Replay(cursor + 1)));
-        commands.Add(("画像の幅・容量・PNG / JPEG 保存", Export));
-        commands.Add(("OCR 使用量", () => feedback.Text = usage.Summary));
-    }
-
     internal void Annotate(string kind)
     {
         if (Processing || preview.InvalidSelection || preview.RegionPixels.IsEmpty)

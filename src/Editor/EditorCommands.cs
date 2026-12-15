@@ -21,35 +21,14 @@ internal sealed partial class TextItemView
         return value.ToString().Trim().Replace('\t', ' ');
     }
 
-    internal void AddCommands(List<(string, Action)> commands)
+    internal void ConversionMenu(MenuEntries commands)
     {
-        if (Processing)
-            return;
-        if (difference is not null)
-        {
-            commands.Add(("この変更だけ戻す  Ctrl+R", RevertChange));
-            commands.Add(("本文に戻る  Esc", () => ShowDiff()));
-            return;
-        }
-        MoreCommands(commands);
-        commands.Add(("Markdown化（AI送信）", () => _ = RunEditAsync(MarkdownInstruction)));
-        commands.Add(("Markdownプレビュー", ShowMarkdown));
-        commands.Add(("本文を検索  Ctrl+F", () => InlineSearch(false)));
-        commands.Add(("折り返し切替  Alt+Z", ToggleWrap));
-        commands.Add(("行番号切替  Ctrl+L", ToggleNumbers));
-        commands.Add(("指示履歴を消去", () => { prompts.Clear(); promptIndex = -1; draft = ""; }));
-        foreach (var prompt in prompts)
-            commands.Add(("履歴から入力  " + prompt, () => { instruction.Text = prompt; instruction.Focus(); }));
-        foreach (var preset in presets)
-            commands.Add(("AI送信  " + preset, () => _ = RunEditAsync(preset)));
-        commands.Add(("差分  原文と比較", () => ShowDiff()));
-        commands.Add(("差分  直前の版と比較", ComparePrevious));
-        if (aiVersions is not null)
-            foreach (var version in aiVersions.Reverse())
-                commands.Add(($"差分  AI編集 {version.Number} と比較", () => ShowDiff(version.Text, $"AI編集 {version.Number}")));
+        if (!CanEditBody) return;
         foreach (var name in new[] { "前後の空白削除", "空行削除", "改行削除", "重複行削除", "JSON整形", "URLエンコード",
             "URLデコード", "大文字", "小文字", "行の並べ替え" })
-            commands.Add((name, () => Transform(name)));
+            commands.Add(name, () => Transform(name));
+        commands.Divide();
+        foreach (var name in Extras) commands.Add(name, () => Transform(name));
     }
 
     private void RunPreset()

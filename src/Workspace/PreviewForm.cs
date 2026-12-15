@@ -58,6 +58,7 @@ internal sealed partial class PreviewForm : Form
         tabs.DrawItem += DrawTab;
         Controls.Add(tabs);
         Controls.Add(tools);
+        InstallMenus();
 
         Shown += async (_, _) =>
         {
@@ -203,11 +204,17 @@ internal sealed partial class PreviewForm : Form
 
         if (TrySaveAppearance(dialog.SelectedSettings))
         {
+            var old = appearance;
             appearance = dialog.SelectedSettings;
+            bool displayChanged = (old.Wrap, old.LineNumbers, old.BodyFont, old.Points, old.TabColumns) !=
+                (appearance.Wrap, appearance.LineNumbers, appearance.BodyFont, appearance.Points, appearance.TabColumns);
             ApplyAppearance();
             foreach (TabPage tab in tabs.TabPages)
-                if (tab.Controls.Count > 0 && tab.Controls[0] is TextItemView text)
+                if (View(tab) is TextItemView text)
+                {
+                    if (displayChanged) text.ApplyEditorOptions(appearance, true);
                     text.SetSavedInstruction(appearance.SavedInstruction);
+                }
         }
     }
 
