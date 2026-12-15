@@ -8,7 +8,7 @@ internal sealed partial class TextItemView : UserControl
 
     private readonly string original;
     internal bool Processing => activeRequest is not null;
-    private readonly Panel canvas = new() { Dock = DockStyle.Fill };
+    private readonly Panel canvas = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
     private RichTextBox? difference;
     private readonly Label target = new() { AutoSize = true, AccessibleName = "AI送信対象", Margin = new Padding(3, 4, 6, 0) };
     private readonly ScopeEditor result = new() { Multiline = true, AcceptsReturn = true, AcceptsTab = true, HideSelection = false, AccessibleName = "本文" };
@@ -55,7 +55,7 @@ internal sealed partial class TextItemView : UserControl
         history = new TextEditHistory(new TextEditState(initialText, true));
         Dock = DockStyle.Fill;
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1 };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = Padding.Empty, ColumnCount = 1 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var promptRow = new RowStyle(SizeType.Absolute, 44);
@@ -92,7 +92,7 @@ internal sealed partial class TextItemView : UserControl
         instruction.HandleCreated += (_, _) => FitPrompt();
         instruction.Resize += (_, _) => FitPrompt();
         instruction.TextChanged += (_, _) => FitPrompt();
-        instruction.Margin = new Padding(3, 8, 3, 3);
+        instruction.Margin = new Padding(3, 3, 3, 3);
         instruction.Text = restored?.Instruction ?? "";
         var prompt = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 4, RowCount = 1 };
         prompt.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -114,7 +114,7 @@ internal sealed partial class TextItemView : UserControl
         var moreCopy = new IconButton("\uE70D", "コピー方法を選択") { Width = 24, Margin = new Padding(0, 2, 2, 2) };
         moreCopy.Click += (_, _) => CopyMenu(moreCopy);
         ActionBar.Controls.AddRange([copy, moreCopy, undo, redo, proofread, compare, versions]);
-        var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = Padding.Empty };
+        var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 0, 0, 3) };
         status.Margin = new Padding(8, 4, 0, 0);
         // A fixed slot keeps typing from remeasuring the entire footer and editor.
         var count = new Label
