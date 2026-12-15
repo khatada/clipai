@@ -905,21 +905,23 @@ internal sealed class ImageItemView : UserControl
 internal sealed class ScopeEditor : TextBox
 {
     internal event Action<bool>? ScopeChanged;
-    internal event Action? PositionChanged;
+    internal event Action<int>? PositionChanged;
+    internal event Action? Scrolled;
     private bool wasSelected;
 
     protected override void WndProc(ref Message m)
     {
         base.WndProc(ref m);
         if (m.Msg is 0x0115 or 0x020A or 0x00B6 or 0x00B7)
-            PositionChanged?.Invoke();
+            Scrolled?.Invoke();
         // Keyboard, drag, programmatic selection, context-menu edits and focus changes.
         if (!IsHandleCreated || !(m.Msg is 0x0008 or 0x000C or 0x00B1 or 0x00C2 or
             0x0100 or 0x0101 or 0x0102 or 0x010F or 0x0201 or 0x0202 or 0x0203 or
             0x0300 or 0x0302 or 0x0303 or 0x0304 || (m.Msg == 0x0200 && ((long)m.WParam & 1) != 0)))
             return;
-        var next = SelectionLength > 0;
-        PositionChanged?.Invoke();
+        var length = SelectionLength;
+        var next = length > 0;
+        PositionChanged?.Invoke(length);
         if (next != wasSelected)
         {
             wasSelected = next;
@@ -1027,14 +1029,18 @@ internal sealed partial class TextItemView : UserControl
             undo, redo, versions, compare, markdownPreview]);
         var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = Padding.Empty };
         status.Margin = new Padding(8, 4, 0, 0);
-        var count = new Label { AutoSize = true, Margin = new Padding(3, 4, 0, 0), AccessibleName = "文字数" };
+        // A fixed slot keeps typing from remeasuring the entire footer and editor.
+        var count = new Label
+        {
+            AutoSize = false, Width = Font.Height * 12, Height = Font.Height + 3,
+            Margin = new Padding(3, 4, 0, 0), AccessibleName = "文字数"
+        };
         var lastLength = -1;
         var lastSelection = -1;
-        void UpdateCount()
+        void UpdateCount(int selected)
         {
             numbers?.Invalidate();
             var length = result.TextLength;
-            var selected = result.SelectionLength;
             if (lastLength == length && lastSelection == selected)
                 return;
             lastLength = length;
@@ -1042,8 +1048,8 @@ internal sealed partial class TextItemView : UserControl
             count.Text = selected == 0 ? $"{length} 文字" : $"{length} 文字（選択 {selected}）";
         }
         result.PositionChanged += UpdateCount;
-        result.TextChanged += (_, _) => UpdateCount();
-        result.HandleCreated += (_, _) => UpdateCount();
+        result.Scrolled += () => numbers?.Invalidate();
+        result.HandleCreated += (_, _) => UpdateCount(result.SelectionLength);
         footer.Controls.AddRange([target, count, status]);
         layout.Controls.Add(footer, 0, 2);
         Controls.Add(layout);
@@ -1084,6 +1090,7 @@ internal sealed partial class TextItemView : UserControl
         instruction.TextChanged += (_, _) => WorkspaceChanged?.Invoke();
         result.TextChanged += (_, _) =>
         {
+            if (result.IsHandleCreated) UpdateCount(result.SelectionLength);
             if (restoringResult || pendingManualEdit)
                 return;
 
