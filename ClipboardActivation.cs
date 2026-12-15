@@ -8,6 +8,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class ClipboardActivation
 {
+    public const string QuickArgument = "--quick";
     public const string ImportArgument = "--import-clipboard";
     public const string ShortcutKeys = "Ctrl+Alt+Shift+V";
     private const ushort ShellHotkey = (0x07 << 8) | 0x56; // Shift | Ctrl | Alt, V
@@ -19,16 +20,16 @@ internal static class ClipboardActivation
         return $"ClipAI.ClipboardImport.{user.User?.Value}.{process.SessionId}";
     }
 
-    public static void ForwardImport(string pipeName)
+    public static void ForwardImport(string pipeName, bool quick = false)
     {
         using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.Out);
         pipe.Connect(3_000);
         if (GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var serverProcess))
             AllowSetForegroundWindow(serverProcess);
-        pipe.WriteByte(1);
+        pipe.WriteByte(quick ? (byte)2 : (byte)1);
     }
 
-    public static async Task ListenAsync(string pipeName, Action import, CancellationToken stop)
+    public static async Task ListenAsync(string pipeName, Action<bool> import, CancellationToken stop)
     {
         var signal = new byte[1];
         while (!stop.IsCancellationRequested)
@@ -40,27 +41,27 @@ internal static class ClipboardActivation
                 await pipe.WaitForConnectionAsync(stop).ConfigureAwait(false);
                 using var read = CancellationTokenSource.CreateLinkedTokenSource(stop);
                 read.CancelAfter(TimeSpan.FromSeconds(3));
-                if (await pipe.ReadAsync(signal, read.Token).ConfigureAwait(false) == 1 && signal[0] == 1)
-                    import();
+                if (await pipe.ReadAsync(signal, read.Token).ConfigureAwait(false) == 1 && signal[0] is 1 or 2)
+                    import(signal[0] == 2);
             }
             catch (OperationCanceledException) { }
             catch (IOException) { }
         }
     }
 
-    public static string InstallShortcut(string programsDirectory, string executable)
+    public static string InstallShortcut(string programsDirectory, string executable, bool quick = false)
     {
         if (string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("ClipAi.exeを直接起動してからショートカットを設定してください。");
 
         Directory.CreateDirectory(programsDirectory);
-        var shortcutPath = Path.Combine(programsDirectory, "ClipAI - クリップボードを取り込む.lnk");
+        var shortcutPath = Path.Combine(programsDirectory, quick ? "ClipAI - クイック操作.lnk" : "ClipAI - クリップボードを取り込む.lnk");
         var shellLink = (IShellLinkW)new ShellLink();
         try
         {
             shellLink.SetPath(executable);
-            shellLink.SetArguments(ImportArgument);
-            shellLink.SetHotkey(ShellHotkey);
+            shellLink.SetArguments(quick ? QuickArgument : ImportArgument);
+            shellLink.SetHotkey(quick ? (ushort)0x0751 : ShellHotkey);
             ((IPersistFile)shellLink).Save(shortcutPath, true);
             // Tell Explorer about the new or updated Start menu shortcut.
             SHChangeNotify(0x00002000, 0x0005, programsDirectory, IntPtr.Zero);
