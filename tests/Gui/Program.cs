@@ -227,6 +227,7 @@ internal static class Program
         CheckConfiguredOcr(window, tabs, imageRequests);
         Console.WriteLine("PASS: screenshot OCR consent, configured LLM request, editable text tab");
         window.Close();
+        CheckBatchEditing();
         CheckDirectActions();
         CheckWorkspaceCommands();
         Console.WriteLine("PASS: tab order and recovery, editor commands, prompt history and selective rollback");
@@ -502,6 +503,83 @@ internal static class Program
                 Content = new StringContent("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"抽出された文字"}]}]}""")
             };
         }
+    }
+
+    private static void CheckBatchEditing()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"clipai-batch-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            Clipboard.SetText("1a2a3");
+            using (var window = new PreviewForm((body, prompt, token) => Task.FromResult(body + "!"), workspaceDirectory: dir))
+            {
+                window.Show();
+                Application.DoEvents();
+                var tabs = Find<TabControl>(window);
+                var page = tabs.SelectedTab!;
+                var editor = Find<TextItemView>(page);
+                var body = Find<TextBox>(editor, b => b.AcceptsTab);
+                body.Select(1, 3);
+                editor.HandleShortcut(Keys.Control | Keys.H);
+                Find<CheckBox>(editor, c => c.Text == "選択内").Checked = true;
+                Find<CheckBox>(editor, c => c.Text == ".*").Checked = true;
+                Find<TextBox>(editor, b => b.AccessibleName == "検索語").Text = "[a-z]";
+                Find<TextBox>(editor, b => b.AccessibleName == "置換後").Text = "b";
+                Find<Button>(editor, b => b.Text == "全置換").PerformClick();
+                Equal("1b2b3", body.Text, "Scoped regex");
+                editor.HandleShortcut(Keys.Escape);
+                Click(page, "元に戻す");
+                Equal("1a2a3", body.Text, "One undo for replace all");
+                Clipboard.SetText("end");
+                editor.Append("/");
+                Equal("1a2a3/end", body.Text, "Append separator");
+                body.Select(0, 0);
+                window.LastInstruction = "test";
+                editor.HandleShortcut(Keys.F4);
+                WaitForUi(() => body.Text == "1a2a3/end!");
+                Equal("test", editor.CaptureWorkspaceItem("v").AiVersions![0].Instruction!, "Version metadata");
+                window.ToggleCompact();
+                window.ToggleCompact();
+                Clipboard.SetText("secret");
+                window.ImportClipboard(true);
+                var secret = tabs.SelectedTab!;
+                window.DuplicateTab();
+                Equal(true, PreviewForm.Temporary(tabs.SelectedTab), "Temporary duplicate");
+                window.Combine([page, secret], false, false, "/");
+                Equal(true, PreviewForm.Temporary(tabs.SelectedTab), "Temporary combination");
+                using var image = new Bitmap(30, 30);
+                using (var g = Graphics.FromImage(image)) g.Clear(Color.White);
+                Clipboard.SetImage(image);
+                window.ImportClipboard(true);
+                Application.DoEvents();
+                var picture = Find<ImageItemView>(tabs.SelectedTab!);
+                var preview = Find<ScreenshotView>(picture);
+                preview.ZoomAt(Point.Empty, 1);
+                preview.SelectPixels(new Point(preview.Width / 2 - 5, preview.Height / 2 - 5),
+                    new Point(preview.Width / 2 + 5, preview.Height / 2 + 5));
+                picture.Annotate("黒塗り");
+                picture.ImageKey(Keys.Control | Keys.Z);
+                Equal(Color.White.ToArgb(), ((Bitmap)picture.Image).GetPixel(15, 15).ToArgb(), "Undo mask");
+                picture.ImageKey(Keys.Control | Keys.Y);
+                picture.CopyImage();
+                using var masked = new Bitmap(Clipboard.GetImage()!);
+                Equal(Color.Black.ToArgb(), masked.GetPixel(15, 15).ToArgb(), "Copy masked pixels");
+                window.Detach(page);
+                body.AppendText(" detached");
+                window.Close();
+            }
+            using var store = new WorkspaceStore(dir);
+            var saved = store.Load()!;
+            Equal(1, saved.Items.Count, "Private tabs excluded");
+            Equal("1a2a3/end! detached", saved.Items[0].Result, "Detached tab saved");
+            using var previous = new PreviousClipboard();
+            Clipboard.SetText("before");
+            previous.Write(() => Clipboard.SetText("after"), false);
+            Equal(true, previous.Restore(), "Restore clipboard");
+            Equal("before", Clipboard.GetText(), "Prior text");
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     private static void CheckDirectActions()
