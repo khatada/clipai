@@ -534,6 +534,17 @@ internal static class Program
         view.HandleShortcut(Keys.Escape);
         Clipboard.SetText("second");
         Click(window, "クリップボードから追加");
+        Choose(Keys.Control | Keys.P, "first");
+        Equal(page, tabs.SelectedTab, "Search tabs by title");
+        Choose(Keys.Control | Keys.K, "小文字");
+        window.BeginInvoke((Action)(() =>
+        {
+            var dialog = Application.OpenForms.Cast<Form>().Single(form => form.Text == "タブ名を変更");
+            Find<TextBox>(dialog).Text = "Renamed";
+            dialog.DialogResult = DialogResult.OK;
+        }));
+        window.WorkspaceKey(Keys.F2);
+        Equal("Renamed", page.Text, "F2 changes the title");
         window.MoveTab(page, 1);
         Equal(page, tabs.TabPages[1], "Reorder");
         window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.T);
@@ -547,7 +558,32 @@ internal static class Program
         CloseCurrent();
         window.Reopen();
         Equal(bitmap.Size, Find<PictureBox>(tabs.SelectedTab!).Image!.Size, "Reopen unsaved image");
+        window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Enter);
+        using (var copy = Clipboard.GetImage())
+            Equal(bitmap.Size, copy!.Size, "Copy before returning");
+        Equal(FormWindowState.Minimized, window.WindowState, "Reopened tab without a source minimizes");
         window.Close();
+
+        var path = Path.Combine(Path.GetTempPath(), $"clipai-{Guid.NewGuid():N}.ini");
+        try
+        {
+            var settings = new AppSettings() { SavedInstruction = "a=b\\c\r\n二番目=2\r\n#3" };
+            settings.Save(path);
+            Equal(settings.SavedInstruction, AppSettings.Load(path).SavedInstruction, "Multiple INI instructions");
+        }
+        finally { File.Delete(path); }
+
+        void Choose(Keys shortcut, string query)
+        {
+            window.BeginInvoke((Action)(() =>
+            {
+                var dialog = Application.OpenForms.Cast<Form>().Single(form => form.Text is "コマンド検索" or "タブ検索");
+                Find<TextBox>(dialog).Text = query;
+                Equal(1, Find<ListBox>(dialog).Items.Count, "Filtered command");
+                dialog.DialogResult = DialogResult.OK;
+            }));
+            window.WorkspaceKey(shortcut);
+        }
 
         void CloseCurrent()
         {
