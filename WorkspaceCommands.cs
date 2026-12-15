@@ -38,6 +38,8 @@ internal sealed partial class PreviewForm
         {
             var page = dragTab;
             dragTab = null;
+            if (page is not null && tabs.TabPages.Contains(page) && !ClientRectangle.Contains(PointToClient(tabs.PointToScreen(e.Location))))
+            { Detach(page); return; }
             if (page is null || !tabs.TabPages.Contains(page) ||
                 Math.Abs(e.X - dragStart.X) < SystemInformation.DragSize.Width)
                 return;
@@ -76,6 +78,7 @@ internal sealed partial class PreviewForm
     {
         ForgetLinks(page);
         origins.Remove(page);
+        if (Temporary(page)) return;
         var view = page.Controls.Count > 0 ? page.Controls[0] : null;
         if (view is TextItemView text)
             closed.Add((text.CaptureWorkspaceItem(page.Text), null));
@@ -154,6 +157,10 @@ internal sealed partial class PreviewForm
     {
         switch (key)
         {
+            case Keys.F11:
+            case Keys.Escape when compact: ToggleCompact(); break;
+            case Keys.Control | Keys.Shift | Keys.N: AddItem("一時", new TextItemView("", editText), temporary: true); break;
+            case Keys.Control | Keys.Alt | Keys.V: ImportClipboard(true); break;
             case Keys.Control | Keys.N: NewDraft(); break;
             case Keys.Control | Keys.Shift | Keys.Q: ToggleQuick(); break;
             case Keys.Control | Keys.Alt | Keys.T: DuplicateTab(); break;
@@ -177,6 +184,19 @@ internal sealed partial class PreviewForm
         var actions = new List<(string, Action)>();
         if (!onlyTabs)
         {
+            actions.Add(("一時タブ  Ctrl+Shift+N", () => WorkspaceKey(Keys.Control | Keys.Shift | Keys.N)));
+            actions.Add(("一時取り込み  Ctrl+Alt+V", () => ImportClipboard(true)));
+            actions.Add(("形式を指定して取り込み", PickFormat));
+            actions.Add(("クリップボードを元に戻す", RestoreClipboard));
+            actions.Add(("選択タブの操作", BatchMenu));
+            actions.Add(("集中表示  F11", ToggleCompact));
+            if (tabs.SelectedTab is { } current)
+            {
+                actions.Add(("別ウィンドウへ", () => Detach(current)));
+                if (View(current) is ImageItemView image) image.PictureCommands(actions);
+                if (View(current) is TextItemView text)
+                    actions.Add(("クリップボードを追記", () => { if (Separator() is { } s) text.Append(s); }));
+            }
             actions.Add(("新規タブ  Ctrl+N", NewDraft));
             actions.Add(("タブ複製  Ctrl+Alt+T", DuplicateTab));
             actions.Add(("クイック操作切替  Ctrl+Shift+Q", ToggleQuick));
