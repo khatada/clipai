@@ -128,10 +128,10 @@ internal sealed partial class PreviewForm
         if (page.Controls[0] is TextItemView text)
         {
             var data = text.CaptureWorkspaceItem(page.Text);
-            AttachItem(page.Text + " (コピー)", new TextItemView(data.Source!, editText, data));
+            AttachItem(page.Text + " (コピー)", new TextItemView(data.Source!, editText, data), temporary: Temporary(page));
         }
         else if (page.Controls[0] is ImageItemView image)
-            AttachItem(page.Text + " (コピー)", CreateImageView((Image)image.Image.Clone()));
+            AttachItem(page.Text + " (コピー)", CreateImageView((Image)image.Image.Clone()), temporary: Temporary(page));
         ScheduleWorkspaceSave();
     }
 
