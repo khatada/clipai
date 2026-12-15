@@ -15,6 +15,18 @@ internal sealed class IconButton : Button
         Descriptions.SetToolTip(this, description);
     }
 
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (!Enabled && !SystemInformation.HighContrast && BackColor.GetBrightness() < 0.45f)
+        {
+            e.Graphics.Clear(BackColor);
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Color.FromArgb(150, 166, 189),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            return;
+        }
+        base.OnPaint(e);
+    }
+
     public void SetDescription(string description) => Descriptions.SetToolTip(this, description);
 
     protected override void Dispose(bool disposing)
@@ -31,10 +43,14 @@ internal sealed class EditorTabs : TabControl
     private int hoveredClose = -1;
     public event Action<int>? CloseRequested;
 
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool DarkStrip { get; set; }
+
     public EditorTabs()
     {
         DrawMode = TabDrawMode.OwnerDrawFixed;
-        Padding = new Point(20, 5);
+        SizeMode = TabSizeMode.Fixed;
+        ItemSize = new Size(168, 30);
         AccessibleDescription = "Ctrl+Wで現在のタブを閉じる";
     }
 
@@ -69,6 +85,15 @@ internal sealed class EditorTabs : TabControl
         }
 
         base.WndProc(ref m);
+        const int Paint = 0x000F;
+        if (m.Msg == Paint && DarkStrip && TabCount > 0 && !SystemInformation.HighContrast)
+        {
+            var last = GetTabRect(TabCount - 1);
+            if (last.Right + 2 >= ClientSize.Width) return;
+            using var graphics = CreateGraphics();
+            using var brush = new SolidBrush(WindowAppearance.DarkSurface);
+            graphics.FillRectangle(brush, last.Right + 2, 0, ClientSize.Width - last.Right - 2, DisplayRectangle.Top);
+        }
     }
 
     protected override void OnMouseMove(MouseEventArgs e)

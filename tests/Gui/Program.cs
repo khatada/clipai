@@ -72,8 +72,9 @@ internal static class Program
         void CheckEditorEdges()
         {
             var origin = firstTextTab.PointToClient(editor.Parent!.PointToScreen(editor.Location));
-            Equal(Point.Empty, origin, "Body starts at the tab client origin");
-            Equal(firstTextTab.ClientSize.Width, editor.Width, "Body spans full tab width");
+            var gutter = Find<Panel>(firstTextTab, panel => panel.AccessibleName == "行番号");
+            Equal(new Point(gutter.Width, 0), origin, "Body starts at the tab client origin");
+            Equal(firstTextTab.ClientSize.Width, origin.X + editor.Width, "Body spans full tab width");
         }
         CheckEditorEdges();
         var initialSize = window.Size;
@@ -726,8 +727,14 @@ internal static class Program
         var input = Find<TextBox>(view, box => box.AccessibleName == "AIへの指示");
         view.FindNext("keep", false);
         Equal("keep", body.SelectedText, "Search selects the match");
+        Equal(12f, body.Font.SizeInPoints, "Default body size");
+        Equal(true, body.WordWrap, "Wrap by default");
+        Equal(true, Find<Panel>(view, p => p.AccessibleName == "行番号").Visible, "Default gutter");
+        view.HandleShortcut(Keys.Alt | Keys.Z);
+        Equal(false, body.WordWrap, "Wrap disabled");
         view.HandleShortcut(Keys.Alt | Keys.Z);
         Equal(true, body.WordWrap, "Wrap enabled");
+        view.HandleShortcut(Keys.Control | Keys.L);
         view.HandleShortcut(Keys.Control | Keys.L);
         Equal(true, Find<Panel>(view, panel => panel.AccessibleName == "行番号").Visible, "Line gutter");
         view.Transform("大文字");
@@ -806,6 +813,9 @@ internal static class Program
         try
         {
             var settings = new AppSettings() { Wrap = true, LineNumbers = true, Points = 15, TabColumns = 8, BodyFont = "Segoe UI", SavedInstruction = "a=b\\c\r\n二番目=2\r\n#3" };
+            (settings with { Wrap = false, LineNumbers = false, Points = 10 }).Save(path);
+            Equal(false, AppSettings.Load(path)!.Wrap, "Respect explicit no wrap");
+            Equal(false, AppSettings.Load(path)!.LineNumbers, "Respect explicit hidden gutter");
             settings.Save(path);
             Equal(settings, AppSettings.Load(path)!, "INI includes display options and multiple instructions");
         }
@@ -1419,6 +1429,7 @@ internal static class Program
         Click(window, "クリップボードから追加");
 
         Equal(2, tabs.TabCount, "Image imported into its own tab");
+        Equal(tabs.GetTabRect(0).Size, tabs.GetTabRect(1).Size, "Fixed tab dimensions");
         var imageTab = tabs.SelectedTab!;
         CheckToolbarPosition(FindAction(imageTab, "画像をコピー"), tabs);
         Equal(0, CountVisibleActions(window, "AI編集"), "Text actions are hidden on the image tab");

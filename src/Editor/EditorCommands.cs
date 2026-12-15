@@ -108,6 +108,8 @@ internal sealed partial class TextItemView
         numbers?.Invalidate();
     }
 
+    private int GutterWidth() => TextRenderer.MeasureText("00000", result.Font).Width;
+
     private void ToggleNumbers()
     {
         if (numbers is not null)
@@ -116,8 +118,8 @@ internal sealed partial class TextItemView
             numbers = null;
             return;
         }
-        numbers = new Panel { Dock = DockStyle.Left, Width = result.Font.Height * 4, AccessibleName = "行番号" };
-        numbers.Paint += (_, e) =>
+        numbers = new Panel { Dock = DockStyle.Left, Width = GutterWidth(), AccessibleName = "行番号" };
+        numbers.Paint += (sender, e) =>
         {
             if (!result.IsHandleCreated || !result.Visible)
                 return;
@@ -129,7 +131,7 @@ internal sealed partial class TextItemView
                     break;
                 var y = result.GetPositionFromCharIndex(index).Y;
                 TextRenderer.DrawText(e.Graphics, (i + 1).ToString(), result.Font,
-                    new Rectangle(0, y + 2, result.Font.Height * 4 - 4, result.Font.Height),
+                    new Rectangle(0, y + 2, ((Panel)sender!).Width - 4, result.Font.Height),
                     result.ForeColor, TextFormatFlags.Right | TextFormatFlags.NoPadding);
             }
         };

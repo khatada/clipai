@@ -69,8 +69,8 @@ internal sealed partial class TextItemView
 
     internal void ApplyEditorOptions(AppSettings options, bool defaults)
     {
-        if (options.BodyFont.Length > 0)
-            ChangeFont(options.BodyFont, options.Points);
+        if (options.BodyFont.Length > 0 || result.Font.SizeInPoints != options.Points)
+            ChangeFont(options.BodyFont.Length == 0 ? WindowAppearance.BodyFont.Name : options.BodyFont, options.Points);
         tabColumns = options.TabColumns;
         if (result.IsHandleCreated) ApplyTabWidth();
         if (defaults)
@@ -91,7 +91,7 @@ internal sealed partial class TextItemView
             old?.Dispose();
             if (numbers is not null)
             {
-                numbers.Width = result.Font.Height * 4;
+                numbers.Width = GutterWidth();
                 numbers.Invalidate();
             }
         }
