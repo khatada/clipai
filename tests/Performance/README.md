@@ -1,6 +1,6 @@
 # Windowsワークスペース性能計測
 
-Windowsで.NET 9 SDKを使い、リポジトリのルートから実行します。#22 の前後のコミットを含むGit履歴が必要です。
+Windowsで.NET 10 SDKと旧版の比較用に.NET 9 Desktop Runtimeを用意し、リポジトリのルートから実行します。#22 の前後のコミットを含むGit履歴が必要です。
 
 ```powershell
 pwsh -File tests/Performance/Compare.ps1 -Candidate HEAD

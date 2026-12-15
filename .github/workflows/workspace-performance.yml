@@ -20,7 +20,9 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: |
+            9.0.x
+            10.0.x
       - name: Collect startup, idle and image-tab measurements
         shell: pwsh
         env:

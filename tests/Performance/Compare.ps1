@@ -44,8 +44,19 @@ try {
         $source = Join-Path $checkout 'tests/Performance'
         New-Item -ItemType Directory -Path $source -Force | Out-Null
         Copy-Item (Join-Path $PSScriptRoot 'Program.cs'), (Join-Path $PSScriptRoot 'ClipAi.Performance.csproj') $source -Force
+        # Run each probe with the runtime of the revision under test.
+        $app = [xml](Get-Content (Join-Path $checkout 'ClipAi.csproj') -Raw)
+        $tfm = $app.Project.PropertyGroup.TargetFramework | Where-Object { $_ } | Select-Object -First 1
+        if ($tfm -notin 'net9.0-windows','net10.0-windows') { throw "Unexpected framework $tfm" }
+        $project = Join-Path $source 'ClipAi.Performance.csproj'
+        $probe = [xml](Get-Content $project -Raw)
+        $probe.Project.PropertyGroup.TargetFramework = $tfm
+        $probe.Save($project)
+        Write-Host "$name uses $tfm"
         $build = Join-Path $root.FullName "$name-build"
-        dotnet build (Join-Path $source 'ClipAi.Performance.csproj') -c Release -o $build -warnaserror
+        $options = @('-c', 'Release', '-o', $build, '-warnaserror')
+        if ($tfm -eq 'net9.0-windows') { $options += '-p:CheckEolTargetFramework=false' }
+        dotnet build $project @options
         $probes[$name] = Join-Path $build 'ClipAi.GuiChecks.exe'
     }
 
