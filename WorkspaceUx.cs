@@ -249,9 +249,10 @@ internal sealed partial class PreviewForm
 
     private void ConnectOcr(ImageItemView origin, TextItemView output)
     {
-        if (origin.Parent is not TabPage image || output.Parent is not TabPage text) return;
+        var image = tabs.TabPages.Cast<TabPage>().FirstOrDefault(page => View(page) == origin);
+        if (image is null || output.Parent is not TabPage text) return;
         sources[text] = image;
-        output.ConnectSource(image, origin.Image);
+        output.ConnectSource(image, origin);
         if (origins.TryGetValue(image, out var target)) origins[text] = target;
         if (origin.ActionBar.Controls.OfType<Button>().Any(b => b.AccessibleName == "抽出結果へ")) return;
         var jump = new IconButton("\uE8A5", "抽出結果へ");
@@ -271,7 +272,7 @@ internal sealed partial class PreviewForm
         sources.Remove(page);
         foreach (var tab in sources.Where(x => x.Value == page).Select(x => x.Key).ToArray())
         {
-            tab.Controls.OfType<TextItemView>().FirstOrDefault()?.DisconnectSource();
+            (View(tab) as TextItemView)?.DisconnectSource();
             sources.Remove(tab);
         }
     }
