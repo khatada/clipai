@@ -964,10 +964,11 @@ internal sealed class TextItemView : UserControl
         }
 
         RecordPendingManualEdit();
+        var selectionStart = result.SelectionStart;
         TextEditScope scope;
         try
         {
-            scope = TextEditScope.Capture(result.Text, result.SelectionStart, result.SelectionLength, result.SelectedText);
+            scope = TextEditScope.Capture(result.Text, selectionStart, result.SelectionLength, result.SelectedText);
         }
         catch (ArgumentException ex)
         {
@@ -1012,7 +1013,10 @@ internal sealed class TextItemView : UserControl
                     var editedText = scope.ComposeResult(edited);
                     RecordVersion(editedText);
                     history.Record(new TextEditState(editedText, true));
-                    RestoreResult();
+                    if (scope.IsSelection)
+                        RestoreResult(selectionStart, edited.Length);
+                    else
+                        RestoreResult();
                     WorkspaceChanged?.Invoke();
                     status.Text = edited == scope.Input ? "変更なし"
                         : scope.IsSelection ? "選択範囲を編集しました" : "編集結果を確認してください";
@@ -1073,14 +1077,15 @@ internal sealed class TextItemView : UserControl
         status.Text = redoEdit ? "やり直しました" : "元に戻しました";
     }
 
-    private void RestoreResult()
+    private void RestoreResult(int? selectionStart = null, int selectionLength = 0)
     {
-        var caret = result.SelectionStart;
+        var caret = selectionStart ?? result.SelectionStart;
         restoringResult = true;
         try
         {
             result.Text = history.Current.Text;
-            result.Select(Math.Min(caret, result.TextLength), 0);
+            var start = Math.Min(caret, result.TextLength);
+            result.Select(start, Math.Min(selectionLength, result.TextLength - start));
             result.ClearUndo();
         }
         finally
