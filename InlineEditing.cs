@@ -1,0 +1,277 @@
+using System.Text.RegularExpressions;
+using System.Runtime.InteropServices;
+using Microsoft.VisualBasic;
+using Microsoft.VisualBasic.FileIO;
+using System.Text;
+using System.Text.Json;
+
+internal sealed partial class TextItemView
+{
+    private FlowLayoutPanel? findBar;
+    private Action<bool>? navigate;
+    private Font? editorFont;
+    private int tabColumns = 4;
+    internal bool IsTemporary;
+    internal PreviewForm? OwnerWindow;
+    internal string Body => result.Text;
+    internal void FocusPrompt() => instruction.Focus();
+    internal void RefreshSide(Image image) { if (side is not null) side.Image = image; }
+
+    internal void SetCompact(bool value)
+    {
+        if (result.Parent?.Parent is not TableLayoutPanel layout) return;
+        if (value) HideSearch();
+        layout.GetControlFromPosition(0, 1)!.Visible = !value;
+        layout.GetControlFromPosition(0, 2)!.Visible = !value;
+        layout.RowStyles[1].Height = value ? 0 : Math.Max(40, (1 + instruction.GetLineFromCharIndex(instruction.TextLength)) * instruction.Font.Height + 21);
+    }
+
+    internal void Append(string separator)
+    {
+        if (Processing || difference is not null) return;
+        try
+        {
+            var append = Clipboard.GetText();
+            if (append.Length == 0) { status.Text = "追加する文章がありません"; return; }
+            RecordPendingManualEdit();
+            var text = result.Text;
+            var joined = text + (text.Length == 0 ? "" : separator) + append;
+            ApplyChange(joined, joined.Length, 0);
+            result.ScrollToCaret();
+        }
+        catch (ExternalException) { status.Text = "読み込みに失敗しました"; }
+    }
+
+    internal void OfferFormat(string format)
+    {
+        var button = new IconButton("\uE8C8", "取り込み形式で原文をコピー");
+        button.Click += (_, _) =>
+        {
+            try
+            {
+                OwnerWindow?.WriteClipboard(() => Clipboard.SetData(format, original), IsTemporary);
+                status.Text = format + " の原文をコピーしました";
+            }
+            catch (Exception ex) when (ex is ExternalException or ArgumentException)
+            { status.Text = "コピーできません"; }
+        };
+        ActionBar.Controls.Add(button);
+    }
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr SetStops(IntPtr window, int message, IntPtr count, ref int stop);
+    private void ApplyTabWidth()
+    {
+        int stop = tabColumns * 4;
+        SetStops(result.Handle, 0x00CB, (IntPtr)1, ref stop);
+        result.Invalidate();
+    }
+
+    internal void ApplyEditorOptions(AppSettings options, bool defaults)
+    {
+        if (options.BodyFont.Length > 0)
+            ChangeFont(options.BodyFont, options.Points);
+        tabColumns = options.TabColumns;
+        if (result.IsHandleCreated) ApplyTabWidth();
+        if (defaults)
+        {
+            if (result.WordWrap != options.Wrap) ToggleWrap();
+            if ((numbers is not null) != options.LineNumbers) ToggleNumbers();
+        }
+    }
+
+    private void ChangeFont(string name, float points)
+    {
+        var old = editorFont;
+        try
+        {
+            editorFont = new Font(name, Math.Clamp(points, 7, 48), FontStyle.Regular, GraphicsUnit.Point);
+            result.Font = editorFont;
+            old?.Dispose();
+            numbers?.Invalidate();
+        }
+        catch (ArgumentException) { status.Text = "フォントを使用できません"; }
+    }
+
+    private void HideSearch()
+    {
+        findBar?.Dispose();
+        findBar = null;
+        navigate = null;
+    }
+
+    internal void InlineSearch(bool replace)
+    {
+        if (Processing || difference is not null) return;
+        HideSearch();
+        var bar = findBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
+        var query = new TextBox { Width = 150, AccessibleName = "検索語", Text = search };
+        var value = new TextBox { Width = 130, AccessibleName = "置換後", Visible = replace };
+        var exact = new CheckBox { Text = "Aa", AutoSize = true, AccessibleName = "大文字小文字を区別" };
+        var regex = new CheckBox { Text = ".*", AutoSize = true, AccessibleName = "正規表現" };
+        int start = result.SelectionStart, length = result.SelectionLength;
+        var selected = new CheckBox { Text = "選択内", AutoSize = true, Enabled = length > 0 };
+        var total = new Label { AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
+        bar.Controls.AddRange([query, exact, regex, selected, total]);
+        void ButtonFor(string label, Action action)
+        {
+            var b = new Button { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Text = label };
+            b.Click += (_, _) => action();
+            bar.Controls.Add(b);
+        }
+
+        string? previous = null;
+        bool applying = false;
+        void Scan(int step = 0, int change = 0)
+        {
+            if (Processing || difference is not null || applying) return;
+            search = query.Text;
+            if (search.Length == 0) { total.Text = ""; return; }
+            var body = result.Text;
+            if (previous != body && previous is not null && selected.Enabled)
+            {
+                selected.Enabled = false;
+                if (selected.Checked) { total.Text = "範囲を再指定"; return; }
+            }
+            if (selected.Checked && !selected.Enabled) { total.Text = "範囲を再指定"; return; }
+            previous = body;
+            var offset = selected.Checked ? start : 0;
+            var input = selected.Checked ? body.Substring(start, length) : body;
+            try
+            {
+                var matcher = new Regex(regex.Checked ? search : Regex.Escape(search),
+                    RegexOptions.CultureInvariant | (exact.Checked ? RegexOptions.None : RegexOptions.IgnoreCase),
+                    TimeSpan.FromMilliseconds(120));
+                var matches = new List<Match>();
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                for (var m = matcher.Match(input); m.Success; m = m.NextMatch())
+                {
+                    if (matches.Count >= 20000 || clock.ElapsedMilliseconds > 250)
+                    { total.Text = "対象を絞ってください"; return; }
+                    matches.Add(m);
+                }
+                if (matches.Count == 0) { total.Text = "0 件"; return; }
+                int anchor = result.SelectionStart - offset;
+                var index = step < 0 ? matches.FindLastIndex(m => m.Index < anchor) :
+                    matches.FindIndex(m => step > 0 ? m.Index > anchor : m.Index >= anchor);
+                if (index < 0) index = step < 0 ? matches.Count - 1 : 0;
+                var hit = matches[index];
+                total.Text = $"{index + 1}/{matches.Count}";
+                if (change == 0)
+                {
+                    result.Select(offset + hit.Index, hit.Length);
+                    result.ScrollToCaret();
+                    return;
+                }
+                var output = new StringBuilder();
+                int cursor = 0;
+                foreach (var m in matches)
+                {
+                    if (change == 1 && m != hit) continue;
+                    var replacement = regex.Checked ? m.Result(value.Text) : value.Text;
+                    if (output.Length + (long)replacement.Length + m.Index - cursor > 8_000_000 ||
+                        replacement.Contains('\0')) { total.Text = "置換を中止"; return; }
+                    output.Append(input, cursor, m.Index - cursor).Append(replacement);
+                    cursor = m.Index + m.Length;
+                }
+                output.Append(input, cursor, input.Length - cursor);
+                var next = body.Remove(offset, input.Length).Insert(offset, output.ToString());
+                if (next == body) return;
+                RecordPendingManualEdit();
+                applying = true;
+                try
+                {
+                    int caret = change == 1 ? offset + hit.Index + hit.Length + next.Length - body.Length : offset;
+                    ApplyChange(next, caret, 0);
+                    previous = next;
+                    if (selected.Checked) length = output.Length;
+                    else selected.Enabled = false;
+                    total.Text = $"{(change == 1 ? 1 : matches.Count)} 件置換";
+                }
+                finally { applying = false; }
+            }
+            catch (Exception ex) when (ex is ArgumentException or RegexMatchTimeoutException)
+            { total.Text = "検索式を確認"; }
+        }
+        ButtonFor("↑", () => Scan(-1));
+        ButtonFor("↓", () => Scan(1));
+        if (replace)
+        {
+            bar.Controls.Add(value);
+            ButtonFor("置換", () => Scan(0, 1));
+            ButtonFor("全置換", () => Scan(0, 2));
+        }
+        ButtonFor("×", () => { HideSearch(); result.Focus(); });
+        query.TextChanged += (_, _) => Scan();
+        exact.CheckedChanged += (_, _) => Scan();
+        regex.CheckedChanged += (_, _) => Scan();
+        selected.CheckedChanged += (_, _) => Scan();
+        query.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Scan(e.Shift ? -1 : 1); } };
+        navigate = reverse => Scan(reverse ? -1 : 1);
+        WindowAppearance.ApplyPalette(bar, Host is { DarkMode: true });
+        canvas.Controls.Add(bar);
+        bar.SendToBack();
+        previous = result.Text;
+        query.Focus();
+        query.SelectAll();
+        Scan();
+    }
+
+    private static readonly string[] Extras = ["全角", "半角", "ひらがな", "カタカナ", "行頭に追加", "行末に追加",
+        "インデント増", "インデント減", "Base64変換", "Base64復号", "JSONエスケープ解除", "HTMLエンティティ変換",
+        "HTMLエンティティ解除", "CSVからTSV", "TSVからCSV", "Markdown表", "UUID生成", "Unix時刻変換"];
+
+    private string Extra(string name, string input)
+    {
+        if (name is "全角" or "半角" or "ひらがな" or "カタカナ")
+            return Strings.StrConv(input, name switch { "全角" => VbStrConv.Wide, "半角" => VbStrConv.Narrow,
+                "ひらがな" => VbStrConv.Hiragana, _ => VbStrConv.Katakana }, 1041) ?? input;
+        if (name is "行頭に追加" or "行末に追加" or "インデント増" or "インデント減")
+        {
+            var affix = name.StartsWith("行", StringComparison.Ordinal) ? QuickDialog.Input(this, name, "") : "";
+            if (affix is null) return input;
+            return string.Join(input.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n",
+                input.ReplaceLineEndings("\n").Split('\n').Select(line => name switch
+                {
+                    "行頭に追加" => affix + line, "行末に追加" => line + affix, "インデント増" => "\t" + line,
+                    _ => line.StartsWith('\t') ? line[1..] : line[Math.Min(tabColumns, line.Length - line.TrimStart(' ').Length)..]
+                }));
+        }
+        return name switch
+        {
+            "Base64変換" => Convert.ToBase64String(Encoding.UTF8.GetBytes(input)),
+            "Base64復号" => new UTF8Encoding(false, true).GetString(Convert.FromBase64String(input)),
+            "JSONエスケープ解除" => JsonSerializer.Deserialize<string>(input.StartsWith('"') ? input : "\"" + input + "\"") ?? "",
+            "HTMLエンティティ変換" => System.Net.WebUtility.HtmlEncode(input),
+            "HTMLエンティティ解除" => System.Net.WebUtility.HtmlDecode(input),
+            "CSVからTSV" or "TSVからCSV" or "Markdown表" => ConvertTable(name, input),
+            "UUID生成" => Guid.NewGuid().ToString(),
+            "Unix時刻変換" => long.TryParse(input, out var unix)
+                ? (Math.Abs((double)unix) >= 100000000000 ? DateTimeOffset.FromUnixTimeMilliseconds(unix) :
+                    DateTimeOffset.FromUnixTimeSeconds(unix)).ToString("O")
+                : DateTimeOffset.Parse(input).ToUnixTimeSeconds().ToString(),
+            _ => input
+        };
+    }
+
+    private static string ConvertTable(string name, string input)
+    {
+        bool md = name == "Markdown表";
+        var sep = name == "CSVからTSV" ? "\t" : ",";
+        using var parser = new TextFieldParser(new StringReader(input)) { TrimWhiteSpace = false };
+        parser.SetDelimiters(name == "TSVからCSV" || md && input.Contains('\t') ? "\t" : ",");
+        var rows = new List<string>();
+        while (!parser.EndOfData)
+        {
+            var fields = parser.ReadFields() ?? [];
+            if (md)
+            {
+                rows.Add("| " + string.Join(" | ", fields.Select(f => f.Replace("|", "\\|").ReplaceLineEndings("<br>"))) + " |");
+                if (rows.Count == 1) rows.Add("| " + string.Join(" | ", fields.Select(_ => "---")) + " |");
+            }
+            else rows.Add(string.Join(sep, fields.Select(f => f.Contains(sep, StringComparison.Ordinal) ||
+                f.IndexOfAny(['"', '\r', '\n']) >= 0 ? "\"" + f.Replace("\"", "\"\"") + "\"" : f)));
+        }
+        return string.Join(Environment.NewLine, rows);
+    }
+}
