@@ -138,28 +138,44 @@ internal sealed partial class PreviewForm
                         throw new InvalidDataException();
                     return new Bitmap(source);
                 });
-                if (IsDisposed) { bitmap.Dispose(); return; }
-                AttachItem(title, CreateImageView(bitmap));
+                var adopted = false;
+                try
+                {
+                    if (!IsDisposed)
+                        await InvokeAsync(() =>
+                        {
+                            AttachItem(title, CreateImageView(bitmap));
+                            adopted = true;
+                            ScheduleWorkspaceSave();
+                        });
+                }
+                finally { if (!adopted) bitmap.Dispose(); }
             }
             else
             {
                 var body = await File.ReadAllTextAsync(path, new UTF8Encoding(false, true));
                 if (IsDisposed) return;
                 if (body.Contains('\0')) throw new InvalidDataException();
-                AttachItem(title, new TextItemView(body, editText));
+                await InvokeAsync(() =>
+                {
+                    AttachItem(title, new TextItemView(body, editText));
+                    ScheduleWorkspaceSave();
+                });
             }
-            ScheduleWorkspaceSave();
         }
+        catch (InvalidOperationException) when (IsDisposed || Disposing) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or
             ArgumentException or OutOfMemoryException or System.Runtime.InteropServices.ExternalException or NotSupportedException)
         {
-            if (!IsDisposed) status.Text = "ファイルを開けません。サイズ、文字コード、形式を確認してください";
+            if (!IsDisposed) await InvokeAsync(() => { status.Text = $"ファイルを開けません（{ex.GetType().Name}）。サイズ・文字コード・形式を確認してください"; });
         }
     }
 
-    private void ToggleQuick()
+    private void ToggleQuick() => ToggleQuick(false);
+
+    private void ToggleQuick(bool force)
     {
-        if (!normalBounds.IsEmpty)
+        if (!normalBounds.IsEmpty && !force)
         {
             Bounds = normalBounds;
             normalBounds = Rectangle.Empty;
@@ -167,11 +183,14 @@ internal sealed partial class PreviewForm
             Text = "ClipAI";
             return;
         }
-        wasMaximized = WindowState == FormWindowState.Maximized;
-        if (wasMaximized) WindowState = FormWindowState.Normal;
-        normalBounds = Bounds;
-        Bounds = FitWindow(new Rectangle(Location, new Size(650, 380)));
-        Text = "ClipAI  ·  クイック操作  Ctrl+Shift+Q で戻る";
+        if (normalBounds.IsEmpty)
+        {
+            wasMaximized = WindowState == FormWindowState.Maximized;
+            if (wasMaximized) WindowState = FormWindowState.Normal;
+            normalBounds = Bounds;
+            Bounds = FitWindow(new Rectangle(Location, new Size(650, 380)));
+            Text = "ClipAI  ·  クイック操作  Ctrl+Shift+Q で戻る";
+        }
         int count = tabs.TabCount;
         AddClipboardItem();
         if (tabs.TabCount > count && tabs.SelectedTab?.Controls.OfType<TextItemView>().FirstOrDefault() is { } view)
