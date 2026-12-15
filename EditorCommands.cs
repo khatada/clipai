@@ -31,6 +31,8 @@ internal sealed partial class TextItemView
             commands.Add(("本文に戻る  Esc", () => ShowDiff()));
             return;
         }
+        commands.Add(("Markdown化（AI送信）", () => _ = RunEditAsync(MarkdownInstruction)));
+        commands.Add(("Markdownプレビュー", ShowMarkdown));
         commands.Add(("本文を検索  Ctrl+F", () => FindText(true)));
         commands.Add(("折り返し切替  Alt+Z", ToggleWrap));
         commands.Add(("行番号切替  Ctrl+L", ToggleNumbers));
@@ -229,7 +231,12 @@ internal sealed partial class TextItemView
             return;
         var line = display.GetLineFromCharIndex(display.SelectionStart);
         var body = result.Text;
-        var (lines, _) = TextDiff.Compare(comparison, body);
+        var lines = review is not null && comparison == reviewBase ? review : TextDiff.Compare(comparison, body).Lines;
+        RestoreHunk(lines, body, comparison, line);
+    }
+
+    private void RestoreHunk(List<DiffLine> lines, string body, string baseline, int line)
+    {
         if (line >= lines.Count || lines[line].Kind == DiffKind.Context)
         {
             status.Text = "赤または緑の行を選んで Ctrl+R";
@@ -255,8 +262,8 @@ internal sealed partial class TextItemView
                 added++;
             line++;
         }
-        var restored = RestoreBlock(body, after, added, comparison, before, removed, line == lines.Count);
-        ShowDiff();
+        var restored = RestoreBlock(body, after, added, baseline, before, removed, line == lines.Count);
+        if (difference is not null) ShowDiff();
         ApplyChange(restored, Math.Min(result.SelectionStart, restored.Length), 0);
         status.Text = "選んだ変更を戻しました  ·  Ctrl+Z で取り消し";
     }
