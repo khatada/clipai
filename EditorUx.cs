@@ -21,7 +21,7 @@ internal sealed partial class TextItemView
 
     internal void FocusBody() => result.Focus();
 
-    internal void ConnectSource(TabPage source, Image image)
+    internal void ConnectSource(TabPage source, ImageItemView origin)
     {
         sourceButton = new IconButton("\uE91B", "元画像へ");
         sideButton = new IconButton("\uE8A1", "元画像と並べる");
@@ -38,7 +38,8 @@ internal sealed partial class TextItemView
                 side = null;
                 return;
             }
-            side = new PictureBox { Image = image, Dock = DockStyle.Right, Width = canvas.Width / 2,
+            if (origin.IsDisposed) return;
+            side = new PictureBox { Image = origin.Image, Dock = DockStyle.Right, Width = canvas.Width / 2,
                 SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "OCR元画像" };
             canvas.Controls.Add(side);
             side.SendToBack();
