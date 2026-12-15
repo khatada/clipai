@@ -58,6 +58,9 @@ internal sealed record LlmSettings(
 
 internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackground = false)
 {
+    public string Position { get; init; } = "";
+    public bool HideSelectionTools { get; init; }
+    public int CopyMode { get; init; }
     public const string FileName = "settings.ini";
     public LlmSettings Llm { get; init; } = new();
     public string SavedInstruction { get; init; } = "";
@@ -94,6 +97,9 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
             bool.TryParse(values.GetValueOrDefault("Appearance.DarkMode"), out var dark) && dark,
             bool.TryParse(values.GetValueOrDefault("Appearance.TransparentBackground"), out var transparent) && transparent)
         {
+            Position = values.GetValueOrDefault("Appearance.Position", ""),
+            HideSelectionTools = bool.TryParse(values.GetValueOrDefault("Editing.HideSelectionTools"), out var hide) && hide,
+            CopyMode = int.TryParse(values.GetValueOrDefault("Editing.CopyMode"), out var mode) && mode is >= 0 and <= 4 ? mode : 0,
             SavedInstruction = string.Join(Environment.NewLine, values.GetValueOrDefault("Editing.SavedInstruction", "")
                 .Split('\n').Concat(values.Where(pair => pair.Key.StartsWith("Editing.Preset", StringComparison.OrdinalIgnoreCase))
                     .Select(pair => pair.Value)).Where(line => line.Length > 0)),
@@ -109,6 +115,7 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
             Encoding.UTF8.GetBytes(Llm.ApiKey), optionalEntropy: null, DataProtectionScope.CurrentUser));
         var contents = $"""
             [Appearance]
+            Position={Position}
             DarkMode={DarkMode.ToString().ToLowerInvariant()}
             TransparentBackground={TransparentBackground.ToString().ToLowerInvariant()}
 
@@ -119,6 +126,8 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
             ApiKeyProtected={key}
 
             [Editing]
+            CopyMode={CopyMode}
+            HideSelectionTools={HideSelectionTools}
             SavedInstruction={string.Join("\n", SavedInstruction.ReplaceLineEndings("\n").Split('\n').Select((line, i) => i == 0 ? line : $"Preset{i}={line}"))}
             """;
         WorkspaceStore.WriteAtomic(path, file => file.Write(Encoding.UTF8.GetBytes(contents + "\n")));

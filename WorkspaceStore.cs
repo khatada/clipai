@@ -46,6 +46,16 @@ internal sealed class WorkspaceStore : IDisposable
         return snapshot;
     }
 
+    internal Bitmap LoadThumbnail(Guid id)
+    {
+        using var stream = File.OpenRead(ImagePath(id));
+        using var image = Image.FromStream(stream);
+        var ratio = Math.Min(1d, Math.Min(235d / image.Width, 135d / image.Height));
+        using var small = image.GetThumbnailImage(Math.Max(1, (int)(ratio * image.Width)),
+            Math.Max(1, (int)(ratio * image.Height)), null, IntPtr.Zero);
+        return new Bitmap(small);
+    }
+
     public Bitmap LoadImage(Guid id)
     {
         using var stream = File.OpenRead(ImagePath(id));

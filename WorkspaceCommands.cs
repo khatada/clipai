@@ -74,6 +74,7 @@ internal sealed partial class PreviewForm
 
     private void Remember(TabPage page)
     {
+        ForgetLinks(page);
         origins.Remove(page);
         var view = page.Controls.Count > 0 ? page.Controls[0] : null;
         if (view is TextItemView text)
@@ -130,7 +131,7 @@ internal sealed partial class PreviewForm
             ScheduleWorkspaceSave();
     }
 
-    private void CopyAndReturn()
+    internal void CopyAndReturn()
     {
         if (tabs.SelectedTab is not { } tab || tab.Controls.Count == 0)
             return;
@@ -153,6 +154,9 @@ internal sealed partial class PreviewForm
     {
         switch (key)
         {
+            case Keys.Control | Keys.N: NewDraft(); break;
+            case Keys.Control | Keys.Shift | Keys.Q: ToggleQuick(); break;
+            case Keys.Control | Keys.Alt | Keys.T: DuplicateTab(); break;
             case Keys.Control | Keys.K: Palette(); break;
             case Keys.Control | Keys.P: Palette(true); break;
             case Keys.Control | Keys.Shift | Keys.Enter: CopyAndReturn(); break;
@@ -173,6 +177,9 @@ internal sealed partial class PreviewForm
         var actions = new List<(string, Action)>();
         if (!onlyTabs)
         {
+            actions.Add(("新規タブ  Ctrl+N", NewDraft));
+            actions.Add(("タブ複製  Ctrl+Alt+T", DuplicateTab));
+            actions.Add(("クイック操作切替  Ctrl+Shift+Q", ToggleQuick));
             actions.Add(("取り込み  Ctrl+Shift+V", AddClipboardItem));
             actions.Add(("コピーして戻る  Ctrl+Shift+Enter", CopyAndReturn));
             actions.Add(("タブ名を変更  F2", RenameTab));

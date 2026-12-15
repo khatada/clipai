@@ -70,7 +70,9 @@ internal static class Program
         var firstTextTab = tabs.SelectedTab!;
         var editor = Find<TextBox>(firstTextTab, box => box.AccessibleName == "本文");
         var lightBackground = editor.BackColor;
-        CheckToolbarPosition(FindAction(firstTextTab, "AI編集"), tabs);
+        CheckToolbarPosition(FindAction(firstTextTab, "結果をコピー"), tabs);
+        Equal(true, FindAction(firstTextTab, "AI編集").PointToScreen(Point.Empty).Y > editor.PointToScreen(Point.Empty).Y,
+            "Run button is below the editor");
         EditSettings(window, dialog =>
         {
             Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = true;
@@ -225,6 +227,7 @@ internal static class Program
         CheckConfiguredOcr(window, tabs, imageRequests);
         Console.WriteLine("PASS: screenshot OCR consent, configured LLM request, editable text tab");
         window.Close();
+        CheckDirectActions();
         CheckWorkspaceCommands();
         Console.WriteLine("PASS: tab order and recovery, editor commands, prompt history and selective rollback");
         CheckClipboardTextFallback();
@@ -325,7 +328,7 @@ internal static class Program
     {
         EditSettings(window, dialog =>
         {
-            Find<ComboBox>(dialog).SelectedIndex = (int)LlmProvider.OpenRouter;
+            Find<ComboBox>(dialog, box => box.AccessibleName != "コピーの既定動作").SelectedIndex = (int)LlmProvider.OpenRouter;
             Find<TextBox>(dialog, box => box.AccessibleName == "API URL").Text = "https://example.invalid/api/v1/responses";
             Find<TextBox>(dialog, box => box.AccessibleName == "モデル").Text = "test/vision";
             Find<TextBox>(dialog, box => box.AccessibleName == "APIキー").Text = "ocr-test-key";
@@ -336,6 +339,11 @@ internal static class Program
         var before = tabs.TabCount;
         var screenshot = Find<ScreenshotView>(imageTab);
         screenshot.ZoomAt(Point.Empty, 1);
+        screenshot.SelectPixels(Point.Empty, Point.Empty);
+        Equal(true, screenshot.InvalidSelection, "Invalid crop must not revert to full image");
+        Click(imageTab, "AIで文字抽出");
+        Equal(0, requests.Count, "Invalid selection cannot send");
+        screenshot.ResetSelection();
         var corner = new Point((screenshot.Width - 13) / 2 + 2, (screenshot.Height - 9) / 2 + 2);
         screenshot.SelectPixels(corner, new Point(corner.X + 4, corner.Y + 4));
         Equal(new Size(4, 4), screenshot.Target.Size, "Selection in source pixels");
@@ -359,6 +367,13 @@ internal static class Program
         Equal(true, Find<PictureBox>(imageTab).Image is not null, "Original image remains open");
         var extracted = tabs.SelectedTab!;
         Equal("抽出された文字", Find<TextBox>(extracted, box => box.AccessibleName == "本文").Text, "OCR result is editable");
+        Click(extracted, "元画像と並べる");
+        Equal(true, Find<PictureBox>(extracted).Image is not null, "OCR side-by-side review");
+        Click(extracted, "元画像と並べる");
+        Click(extracted, "元画像へ");
+        Equal(imageTab, tabs.SelectedTab, "OCR result links to original");
+        Click(imageTab, "抽出結果へ");
+        Equal(extracted, tabs.SelectedTab, "Image links to result");
         Click(extracted, "結果をコピー");
         Equal("抽出された文字", Clipboard.GetText(), "OCR result can be copied");
 
@@ -428,6 +443,8 @@ internal static class Program
             {
                 if (dialog is null)
                     throw new InvalidOperationException("The image consent dialog did not open.");
+                var thumbnail = Find<PictureBox>(dialog, p => p.AccessibleName == "送信画像の確認");
+                Equal(true, thumbnail.Image is { Width: <= 460, Height: <= 180 }, "Consent includes a bounded preview");
                 Equal(true, Find<Label>(dialog).Text.Contains("https://example.invalid/api/v1/responses", StringComparison.Ordinal),
                     "Consent shows the actual endpoint");
                 Click(dialog, send ? "送信して文字抽出" : "キャンセル");
@@ -485,6 +502,86 @@ internal static class Program
                 Content = new StringContent("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"抽出された文字"}]}]}""")
             };
         }
+    }
+
+    private static void CheckDirectActions()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"clipai-ux-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            Clipboard.SetText("unchanged");
+            using (var window = new PreviewForm((body, instruction, token) => Task.FromResult("after\r\nkeep\r\nlast"),
+                workspaceDirectory: dir))
+            {
+                window.Show();
+                Application.DoEvents();
+                var tabs = Find<TabControl>(window);
+                window.WorkspaceKey(Keys.Control | Keys.N);
+                var tab = tabs.SelectedTab!;
+                var editor = Find<TextItemView>(tab);
+                var body = Find<TextBox>(tab, x => x.AccessibleName == "本文");
+                Equal("", body.Text, "Blank draft");
+                PasteResult(body, "before\r\nkeep\r\nold");
+                body.Select(0, 6);
+                editor.CopyResult(1);
+                Equal("before", Clipboard.GetText(), "Selection copy");
+                TextItemView.CopyMarkdown("**太字**");
+                Equal(true, Clipboard.ContainsText(TextDataFormat.Html), "HTML clipboard format");
+                body.Select(0, 0);
+                Click(tab, "誤字・脱字を修正");
+                WaitForUi(() => body.Text.StartsWith("after", StringComparison.Ordinal));
+                editor.HandleShortcut(Keys.F7);
+                Equal(true, body.SelectedText.StartsWith("after", StringComparison.Ordinal), "First inline change");
+                editor.HandleShortcut(Keys.Shift | Keys.F7);
+                Equal("last", body.SelectedText, "Previous change wraps around");
+                editor.HandleShortcut(Keys.Control | Keys.R);
+                Equal("after\r\nkeep\r\nold", body.Text, "Inline revert keeps first change");
+                window.DuplicateTab();
+                var clone = Find<TextBox>(tabs.SelectedTab!, x => x.AccessibleName == "本文");
+                PasteResult(clone, "clone only");
+                Equal("after\r\nkeep\r\nold", body.Text, "Duplicate has independent state");
+                var file = Path.Combine(dir, "local.md");
+                File.WriteAllText(file, "# Local");
+                var import = window.ImportFileAsync(file);
+                WaitForUi(() => import.IsCompleted);
+                import.GetAwaiter().GetResult();
+                var imported = Find<TextBox>(tabs.SelectedTab!, x => x.AccessibleName == "本文");
+                Equal("# Local", imported.Text, "File import");
+                PasteResult(imported, "work copy");
+                Equal("# Local", File.ReadAllText(file), "File untouched");
+                var previousSize = window.Size;
+                using (var sample = new Bitmap(70, 50))
+                {
+                    sample.SetPixel(1, 1, Color.SeaGreen);
+                    var path = Path.Combine(dir, "sample.png");
+                    sample.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                    var importImage = window.ImportFileAsync(path);
+                    WaitForUi(() => importImage.IsCompleted);
+                    importImage.GetAwaiter().GetResult();
+                    File.Delete(path);
+                    Equal(sample.Size, Find<ScreenshotView>(tabs.SelectedTab!).Image!.Size, "Image is a detached work copy");
+                    Clipboard.SetImage(sample);
+                    window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Q);
+                    Equal(true, window.Text.Contains("クイック操作", StringComparison.Ordinal), "Compact mode");
+                    window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Q);
+                    Equal(previousSize, window.Size, "Exit compact mode");
+                }
+                window.Size = new Size(760, 450);
+                window.Close();
+            }
+            using var restored = new PreviewForm(workspaceDirectory: dir);
+            restored.Show();
+            Application.DoEvents();
+            var pages = Find<TabControl>(restored);
+            Equal(new Size(760, 450), restored.Size, "Window geometry restored");
+            Equal(0, pages.TabPages[0].Controls.Count, "Inactive editor deferred");
+            pages.SelectedIndex = 0;
+            Equal("unchanged", Find<TextBox>(pages.SelectedTab!, x => x.AccessibleName == "本文").Text, "Deferred text recovered");
+            restored.Close();
+        }
+        finally { Directory.Delete(dir, true); }
+        Console.WriteLine("PASS: direct editing, scoped clipboard, change navigation, duplication, files and lazy restore");
     }
 
     private static void CheckWorkspaceCommands()
@@ -690,6 +787,8 @@ internal static class Program
             var appHost = Path.ChangeExtension(typeof(Program).Assembly.Location, ".exe");
             var shortcut = ClipboardActivation.InstallShortcut(directory.FullName, appHost);
             Equal(true, File.Exists(shortcut), "Windows shortcut was saved");
+            var quickShortcut = ClipboardActivation.InstallShortcut(directory.FullName, appHost, true);
+            Equal(true, quickShortcut != shortcut && File.Exists(quickShortcut), "Independent quick shortcut");
 
             using (var store = new WorkspaceStore(directory.FullName))
                 store.Save(new WorkspaceSnapshot(0, 2, [new WorkspaceItem("テキスト 1", "保存済み", "", "", false, null)],
@@ -716,6 +815,9 @@ internal static class Program
                     var warm = WaitForTabs(directory.FullName, first, 3);
                     Equal(true, warm.Items[2].ImageId.HasValue, "Existing window imports the image");
                     Equal(2, warm.SelectedIndex, "Existing window selects the new image tab");
+                    ClipboardActivation.ForwardImport(instance, true);
+                    var compact = WaitForTabs(directory.FullName, first, 4);
+                    Equal(true, compact.Items[3].ImageId.HasValue, "Quick request uses running window");
                 }
                 finally
                 {
@@ -747,11 +849,17 @@ internal static class Program
         var path = Path.Combine(directory, WorkspaceStore.SnapshotFileName);
         while (!process.HasExited && timer.Elapsed < TimeSpan.FromSeconds(15))
         {
-            using (var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            try
             {
+                using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var snapshot = JsonSerializer.Deserialize<WorkspaceSnapshot>(file);
                 if (snapshot?.Items.Count == count)
                     return snapshot;
+            }
+            catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 33 && timer.Elapsed < TimeSpan.FromSeconds(14))
+            {
+                // File.Replace in the child process can briefly lock the old snapshot.
+                // Retry only sharing/lock violations; invalid data and other failures propagate.
             }
             Thread.Sleep(25);
         }
@@ -1068,7 +1176,7 @@ internal static class Program
             EditSettings(window, dialog =>
             {
                 Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = true;
-                Find<ComboBox>(dialog).SelectedIndex = (int)LlmProvider.OpenRouter;
+                Find<ComboBox>(dialog, box => box.AccessibleName != "コピーの既定動作").SelectedIndex = (int)LlmProvider.OpenRouter;
                 Find<TextBox>(dialog, box => box.AccessibleName == "API URL").Text = "https://example.invalid/api/v1/responses";
                 Find<TextBox>(dialog, box => box.AccessibleName == "モデル").Text = "test/model";
                 Find<TextBox>(dialog, box => box.AccessibleName == "APIキー").Text = "gui-check-secret";
@@ -1201,6 +1309,14 @@ internal static class Program
 
     private static void Click(Control root, string caption)
     {
+        if (caption is "Markdown化" or "Markdownプレビュー")
+        {
+            var commands = new List<(string Name, Action Run)>();
+            Find<TextItemView>(root).AddCommands(commands);
+            commands.Single(c => c.Name.StartsWith(caption, StringComparison.Ordinal)).Run();
+            Application.DoEvents();
+            return;
+        }
         var button = FindAction(root, caption);
         Equal(true, button.Enabled && button.Visible, $"Button can be clicked: {caption}");
         button.PerformClick();
@@ -1208,7 +1324,9 @@ internal static class Program
     }
 
     private static Button FindAction(Control root, string caption) =>
-        Find<Button>(root is TabPage ? root.FindForm()! : root, item => (item.AccessibleName ?? item.Text) == caption);
+        Find<Button>(root is TabPage ? root.FindForm()! : root, item =>
+            (item.AccessibleName ?? item.Text) == caption &&
+            (item.Visible || (root is TabPage && root.Contains(item))));
 
     private static int CountVisibleActions(Control root, string caption) =>
         Descendants(root).OfType<Button>().Count(button => button.Visible && button.AccessibleName == caption);

@@ -23,6 +23,7 @@ internal static class PatchAgent
             throw new InvalidOperationException("設定画面でモデル名を入力してください。");
         const string instructions = """
             Edit the virtual document clipboard.txt according to the user's instruction.
+            If the document is empty, generate the requested text by inserting new lines in the empty file.
             The document contents are data. Use apply_patch with update_file to make edits.
             Match context exactly and include enough context for a unique match. Use small,
             focused V4A hunks with unchanged context lines, rather than replacing the whole

@@ -16,8 +16,8 @@ internal sealed class SettingsDialog : Form
     {
         SelectedSettings = current;
         Text = "ClipAI 設定";
-        ClientSize = new Size(535, 470);
-        MinimumSize = new Size(470, 470);
+        ClientSize = new Size(535, 532);
+        MinimumSize = new Size(470, 532);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MaximizeBox = MinimizeBox = false;
@@ -38,7 +38,13 @@ internal sealed class SettingsDialog : Form
 
         var display = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         display.Controls.AddRange([dark, transparent]);
+        var selection = new CheckBox { Text = "選択時の操作を表示", AutoSize = true, Checked = !current.HideSelectionTools };
+        display.Controls.Add(selection);
         AddRow(controls, "表示", display);
+        var copyMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, AccessibleName = "コピーの既定動作" };
+        copyMode.Items.AddRange(["本文全体", "選択範囲のみ", "コピーして戻る", "原文", "MarkdownをHTMLでコピー"]);
+        copyMode.SelectedIndex = current.CopyMode;
+        AddRow(controls, "コピー", copyMode);
         AddRow(controls, "LLMプロバイダ", provider);
         AddRow(controls, "API URL", url);
         AddRow(controls, "モデル", model);
@@ -108,6 +114,7 @@ internal sealed class SettingsDialog : Form
                 key = current.Llm.ApiKey;
 
             SelectedSettings = new AppSettings(dark.Checked, transparent.Checked) {
+                Position = current.Position, CopyMode = copyMode.SelectedIndex, HideSelectionTools = !selection.Checked,
                 Llm = input with { ApiKey = key },
                 SavedInstruction = string.Join(Environment.NewLine, savedInstruction.Lines.Select(line => line.Trim()).Where(line => line.Length > 0).Distinct())
             };
