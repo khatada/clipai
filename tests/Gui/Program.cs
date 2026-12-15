@@ -227,6 +227,7 @@ internal static class Program
         CheckConfiguredOcr(window, tabs, imageRequests);
         Console.WriteLine("PASS: screenshot OCR consent, configured LLM request, editable text tab");
         window.Close();
+        CheckInlineDiff();
         CheckBatchEditing();
         CheckDirectActions();
         CheckWorkspaceCommands();
@@ -507,6 +508,34 @@ internal static class Program
                 Content = new StringContent("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"抽出された文字"}]}]}""")
             };
         }
+    }
+
+    private static void CheckInlineDiff()
+    {
+        var (lines, _) = TextDiff.Compare("今日😀は晴れ", "明日😃は晴れ");
+        var details = InlineDiff.Compare(lines);
+        Equal(true, details.Contains(new InlineDiff.Span(0, 2, 2)), "Whole emoji removed");
+        Equal(true, details.Contains(new InlineDiff.Span(1, 2, 2)), "Whole emoji inserted");
+        Equal(0, InlineDiff.Compare(TextDiff.Compare(new string('a', 4000), "短文").Lines).Count, "Long line fallback");
+        Clipboard.SetText("共通\r\n会議は火曜日です");
+        using var window = new PreviewForm();
+        window.Show();
+        Application.DoEvents();
+        var tab = Find<TabControl>(window).SelectedTab!;
+        var body = Find<TextBox>(tab, b => b.AcceptsTab);
+        body.Text = "共通\r\n会議は水曜日です";
+        Click(tab, "差分を表示");
+        var diff = Find<RichTextBox>(tab);
+        foreach (char c in "火水")
+        {
+            int pos = diff.Text.IndexOf(c);
+            diff.Select(pos, 1);
+            Equal(Color.White.ToArgb(), diff.SelectionColor.ToArgb(), "Changed character foreground");
+            int accent = diff.SelectionBackColor.ToArgb();
+            diff.Select(pos + 1, 1);
+            Equal(false, accent == diff.SelectionBackColor.ToArgb(), "Unchanged suffix retains line color");
+        }
+        window.Close();
     }
 
     private static void CheckBatchEditing()

@@ -85,12 +85,25 @@ internal static class PerformanceProbe
                 }
                 process.Refresh();
                 var editCpuMs = (process.TotalProcessorTime - editCpu).TotalMilliseconds;
+                var editElapsed = editClock.Elapsed.TotalMilliseconds;
+                var editPrivate = process.PrivateMemorySize64 / 1048576.0;
+                var compare = Find<Button>(window).FirstOrDefault(b => b.AccessibleName == "差分を表示");
+                var diffClock = Stopwatch.StartNew();
+                var diffCpu = process.TotalProcessorTime;
+                compare?.PerformClick();
+                Application.DoEvents();
+                window.Update();
+                process.Refresh();
+                bool shown = Find<RichTextBox>(window).Any(box => box.Visible);
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
                     InsertedCharacters = editor.TextLength - initialLength,
-                    EditElapsedMs = editClock.Elapsed.TotalMilliseconds,
+                    EditElapsedMs = editElapsed,
+                    DiffMs = shown ? diffClock.Elapsed.TotalMilliseconds : (double?)null,
+                    DiffCpuMs = shown ? (process.TotalProcessorTime - diffCpu).TotalMilliseconds : (double?)null,
+                    DiffPrivateMiB = shown ? process.PrivateMemorySize64 / 1048576.0 : (double?)null,
                     EditCpuMs = editCpuMs,
-                    EditPrivateMiB = process.PrivateMemorySize64 / 1048576.0,
+                    EditPrivateMiB = editPrivate,
                     ImageCpuMs = imageCpuMs,
                     ImagePrivateMiB = imagePrivate,
                     ReadyMs = readyMs,
