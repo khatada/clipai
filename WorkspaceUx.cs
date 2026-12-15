@@ -64,14 +64,15 @@ internal sealed partial class PreviewForm
 
     private void HideThumbnail()
     {
-        thumbnail?.Dispose();
-        thumbnail = null;
+        var old = thumbnail;
         hovered = null;
+        thumbnail = null;
+        old?.Dispose();
     }
 
-    private void ShowThumbnail(TabPage page, Rectangle tab)
+    private async void ShowThumbnail(TabPage page, Rectangle tab)
     {
-        if (MouseButtons != MouseButtons.None || !ContainsFocus)
+        if (MouseButtons != MouseButtons.None || !ContainsFocus || hovered == page)
             return;
         HideThumbnail();
         hovered = page;
@@ -80,6 +81,25 @@ internal sealed partial class PreviewForm
         {
             var preview = new PictureBox { Size = new Size(235, 135), SizeMode = PictureBoxSizeMode.Zoom, Image = image.Image };
             content = preview;
+        }
+        else if (page.Tag is WorkspaceItem { ImageId: { } id } && workspace is { } store)
+        {
+            try
+            {
+                var small = await Task.Run(() => store.LoadThumbnail(id));
+                if (hovered != page || page.IsDisposed || IsDisposed)
+                {
+                    small.Dispose();
+                    return;
+                }
+                content = new PictureBox { Size = new Size(235, 135), SizeMode = PictureBoxSizeMode.CenterImage, Image = small };
+                content.Disposed += (_, _) => small.Dispose();
+            }
+            catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or
+                OutOfMemoryException or System.Runtime.InteropServices.ExternalException)
+            {
+                return;
+            }
         }
         else
         {
