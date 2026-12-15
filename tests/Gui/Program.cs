@@ -207,6 +207,8 @@ internal static class Program
         CheckConfiguredOcr(window, tabs, imageRequests);
         Console.WriteLine("PASS: screenshot OCR consent, configured LLM request, editable text tab");
         window.Close();
+        CheckClipboardTextFallback();
+        Console.WriteLine("PASS: unreadable PNG does not block clipboard text import");
         CheckLlmRouting();
         Console.WriteLine("PASS: configured endpoint and OpenRouter patch tool round trip");
         CheckShortcutActivation();
@@ -448,6 +450,30 @@ internal static class Program
                 Content = new StringContent("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"抽出された文字"}]}]}""")
             };
         }
+    }
+
+    private static void CheckClipboardTextFallback()
+    {
+        Clipboard.SetText("既存の本文");
+        using var window = new PreviewForm();
+        window.Show();
+        Application.DoEvents();
+        var tabs = Find<TabControl>(window);
+
+        using var invalidPng = new MemoryStream([1, 2, 3, 4]);
+        var data = new DataObject();
+        data.SetData("PNG", autoConvert: false, invalidPng);
+        data.SetText("PNGと一緒にコピーした本文", TextDataFormat.UnicodeText);
+        Clipboard.SetDataObject(data, copy: true);
+        using var published = Clipboard.GetDataObject()?.GetData("PNG", autoConvert: false) as Stream;
+        Equal(true, published is not null, "Invalid PNG fixture is published alongside text");
+
+        Click(window, "クリップボードから追加");
+        Equal(2, tabs.TabCount, "Clipboard text opens a new tab when PNG decoding fails");
+        Equal("PNGと一緒にコピーした本文", Find<TextBox>(tabs.SelectedTab!, box => box.AccessibleName == "本文").Text,
+            "Fallback keeps the copied text");
+        Equal("PNGと一緒にコピーした本文", Clipboard.GetText(), "Import preserves the clipboard contents");
+        window.Close();
     }
 
     private static void CheckLlmRouting()
