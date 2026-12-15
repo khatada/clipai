@@ -31,9 +31,10 @@ internal sealed partial class TextItemView
             commands.Add(("本文に戻る  Esc", () => ShowDiff()));
             return;
         }
+        MoreCommands(commands);
         commands.Add(("Markdown化（AI送信）", () => _ = RunEditAsync(MarkdownInstruction)));
         commands.Add(("Markdownプレビュー", ShowMarkdown));
-        commands.Add(("本文を検索  Ctrl+F", () => FindText(true)));
+        commands.Add(("本文を検索  Ctrl+F", () => InlineSearch(false)));
         commands.Add(("折り返し切替  Alt+Z", ToggleWrap));
         commands.Add(("行番号切替  Ctrl+L", ToggleNumbers));
         commands.Add(("指示履歴を消去", () => { prompts.Clear(); promptIndex = -1; draft = ""; }));
@@ -166,6 +167,7 @@ internal sealed partial class TextItemView
         var selected = result.SelectionLength > 0;
         var start = selected ? result.SelectionStart : 0;
         var input = selected ? result.SelectedText : body;
+        if (!selected && name == "UUID生成") { start = result.SelectionStart; input = ""; }
         var newline = input.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         string Lines(Func<IEnumerable<string>, IEnumerable<string>> map) =>
             string.Join(newline, map(input.ReplaceLineEndings("\n").Split('\n')));
@@ -183,14 +185,14 @@ internal sealed partial class TextItemView
                 "大文字" => input.ToUpperInvariant(),
                 "小文字" => input.ToLowerInvariant(),
                 "行の並べ替え" => Lines(lines => lines.Order(StringComparer.Ordinal)),
-                _ => input
+                _ => Extra(name, input)
             };
             if (output.Contains('\0'))
                 throw new ArgumentException();
             if (input != output)
                 ApplyChange(body.Remove(start, input.Length).Insert(start, output), start, selected ? output.Length : 0);
         }
-        catch (Exception ex) when (ex is JsonException or ArgumentException or FormatException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or FormatException or Microsoft.VisualBasic.FileIO.MalformedLineException)
         {
             status.Text = "変換できません。入力を確認してください";
         }
