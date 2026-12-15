@@ -129,7 +129,12 @@ internal sealed partial class TextItemView
         Add("AI校正", proofread.PerformClick);
         if (presets.Length > 0) Add("定型", RunPreset);
         Add("コピー", () => CopyResult(1));
-        Add("変換…", () => Host?.WorkspaceKey(Keys.Control | Keys.K));
+        Add("変換…", () =>
+        {
+            var conversions = MenuForActions();
+            ConversionMenu(new MenuEntries(conversions.Items));
+            conversions.Show(result, e.X, e.Y);
+        });
         menu.Show(result, e.X, e.Y + result.Font.Height);
     }
 

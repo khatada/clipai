@@ -16,8 +16,8 @@ internal sealed class SettingsDialog : Form
     {
         SelectedSettings = current;
         Text = "ClipAI 設定";
-        ClientSize = new Size(535, 532);
-        MinimumSize = new Size(470, 532);
+        ClientSize = new Size(570, 455);
+        MinimumSize = new Size(490, 420);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MaximizeBox = MinimizeBox = false;
@@ -32,25 +32,59 @@ internal sealed class SettingsDialog : Form
         savedInstruction.Text = current.SavedInstruction;
         clearKey.Visible = current.Llm.ApiKey.Length > 0;
 
-        var controls = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 2 };
-        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
-        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var pages = new TabControl { Dock = DockStyle.Fill };
+        TableLayoutPanel Page(string title)
+        {
+            var page = new TabPage(title);
+            var table = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), ColumnCount = 2 };
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            page.AutoScroll = true;
+            page.Controls.Add(table);
+            pages.TabPages.Add(page);
+            return table;
+        }
+        var controls = Page("表示と操作");
+        var ai = Page("AI");
 
         var display = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         display.Controls.AddRange([dark, transparent]);
         var selection = new CheckBox { Text = "選択時の操作を表示", AutoSize = true, Checked = !current.HideSelectionTools };
         display.Controls.Add(selection);
         AddRow(controls, "表示", display);
+        var wrap = new CheckBox { Text = "右端で折り返す", Checked = current.Wrap, AutoSize = true };
+        var lines = new CheckBox { Text = "行番号を表示", Checked = current.LineNumbers, AutoSize = true };
+        var editor = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+        editor.Controls.AddRange([wrap, lines]);
+        AddRow(controls, "本文", editor);
+
+        var family = current.BodyFont;
+        var font = new Button { Text = family.Length == 0 ? "既定のフォント…" : family, Width = 185, AutoEllipsis = true,
+            AccessibleName = "本文フォント", UseMnemonic = false };
+        var points = new NumericUpDown { AccessibleName = "文字サイズ", Minimum = 7, Maximum = 48, Value = current.Points, Width = 60 };
+        var fonts = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+        fonts.Controls.AddRange([font, points, new Label { Text = "pt", AutoSize = true }]);
+        AddRow(controls, "フォント", fonts);
+        font.Click += (_, _) =>
+        {
+            using var sample = new Font(family.Length == 0 ? Font.Name : family, (float)points.Value);
+            using var picker = new FontDialog { Font = sample, MinSize = 7, MaxSize = 48, ShowEffects = false, FontMustExist = true };
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            family = font.Text = picker.Font.Name;
+            points.Value = Math.Clamp((int)Math.Round(picker.Font.SizeInPoints), 7, 48);
+        };
+        var tabWidth = new NumericUpDown { AccessibleName = "タブ幅", Minimum = 1, Maximum = 16, Value = current.TabColumns, Width = 60 };
+        AddRow(controls, "タブ幅", tabWidth);
         var copyMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, AccessibleName = "コピーの既定動作" };
         copyMode.Items.AddRange(["本文全体", "選択範囲のみ", "コピーして戻る", "原文", "MarkdownをHTMLでコピー"]);
         copyMode.SelectedIndex = current.CopyMode;
         AddRow(controls, "コピー", copyMode);
-        AddRow(controls, "LLMプロバイダ", provider);
-        AddRow(controls, "API URL", url);
-        AddRow(controls, "モデル", model);
-        AddRow(controls, "APIキー", apiKey);
-        AddRow(controls, "", clearKey);
-        AddRow(controls, "定型指示\n1行につき1件", savedInstruction);
+        AddRow(ai, "LLMプロバイダ", provider);
+        AddRow(ai, "API URL", url);
+        AddRow(ai, "モデル", model);
+        AddRow(ai, "APIキー", apiKey);
+        AddRow(ai, "", clearKey);
+        AddRow(ai, "定型指示\n1行につき1件", savedInstruction);
 
         var shortcut = new Button { Text = "ショートカットを設定", AutoSize = true };
         var shortcutStatus = new Label { Text = ClipboardActivation.ShortcutKeys, AutoSize = true };
@@ -58,7 +92,7 @@ internal sealed class SettingsDialog : Form
         shortcuts.Controls.AddRange([shortcut, shortcutStatus]);
         shortcut.Click += (_, _) => shortcutStatus.Text = installShortcut();
         AddRow(controls, "", shortcuts);
-        AddRow(controls, "", validation);
+        AddRow(ai, "", validation);
 
         var ok = new Button { Text = "OK", AutoSize = true };
         var cancel = new Button { Text = "キャンセル", DialogResult = DialogResult.Cancel, AutoSize = true };
@@ -70,7 +104,7 @@ internal sealed class SettingsDialog : Form
             FlowDirection = FlowDirection.RightToLeft
         };
         actions.Controls.AddRange([cancel, ok]);
-        Controls.Add(controls);
+        Controls.Add(pages);
         Controls.Add(actions);
         AcceptButton = ok;
         CancelButton = cancel;
@@ -105,6 +139,7 @@ internal sealed class SettingsDialog : Form
             }
             catch (InvalidOperationException ex)
             {
+                pages.SelectedIndex = 1;
                 validation.Text = ex.Message;
                 return;
             }
@@ -114,6 +149,8 @@ internal sealed class SettingsDialog : Form
                 key = current.Llm.ApiKey;
 
             SelectedSettings = current with { DarkMode = dark.Checked, TransparentBackground = transparent.Checked,
+                Wrap = wrap.Checked, LineNumbers = lines.Checked, TabColumns = (int)tabWidth.Value,
+                BodyFont = family.Length == 0 && points.Value != current.Points ? Font.Name : family, Points = (int)points.Value,
                 Position = current.Position, CopyMode = copyMode.SelectedIndex, HideSelectionTools = !selection.Checked,
                 Llm = input with { ApiKey = key },
                 SavedInstruction = string.Join(Environment.NewLine, savedInstruction.Lines.Select(line => line.Trim()).Where(line => line.Length > 0).Distinct())

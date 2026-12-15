@@ -111,7 +111,7 @@ try {
             ForEach-Object { Format-Range $group.Group $_ }
         $summary += "| $($first.Scenario) | $($first.Revision) | $($first.Commit) | $($metrics -join ' | ') |"
     }
-    $summary += '', 'Values are medians (min–max). Warmed same-host runs using an isolated synthetic workspace and the production PreviewForm. Image timing includes UI polling and excludes OCR. Editing appends 100 characters via SelectedText, pumping UI messages after each change. Private memory snapshots are not peaks. This is a VM comparison when run in Actions.'
+    $summary += '', 'Values are medians (min–max). Warmed same-host runs using an isolated synthetic workspace and the production PreviewForm including the menu bar when present. Image timing includes UI polling and excludes OCR. Editing appends 100 characters via SelectedText, pumping UI messages after each change. Private memory snapshots are not peaks. This is a VM comparison when run in Actions.'
     $rows | Export-Csv (Join-Path $output.FullName 'trials.csv') -NoTypeInformation
     $summary | Set-Content (Join-Path $output.FullName 'summary.md') -Encoding utf8
     $summary | Write-Output

@@ -55,13 +55,6 @@ internal sealed partial class PreviewForm
         ScheduleWorkspaceSave();
     }
 
-    internal void SaveDisplay(AppSettings settings)
-    {
-        if (!TrySaveAppearance(settings)) return;
-        appearance = settings;
-        foreach (TabPage page in tabs.TabPages)
-            if (View(page) is TextItemView text) text.ApplyEditorOptions(settings, true);
-    }
 }
 
 internal sealed partial class TextItemView
@@ -75,56 +68,58 @@ internal sealed partial class TextItemView
         else status.Text = "前回の指示がありません";
     }
 
-    private void MoreCommands(List<(string, Action)> actions)
+    private void MoreCommands(MenuEntries actions)
     {
-        foreach (var name in Extras) actions.Add((name, () => Transform(name)));
-        actions.Add(("置換  Ctrl+H", () => InlineSearch(true)));
-        actions.Add(("前回の指示をAI送信  F4", Repeat));
-        actions.Add(("AI使用量", () => status.Text = usage.Summary));
+        actions.Add("前回の指示をAI送信", Repeat, "F4");
+        actions.Add("AI使用量", () => status.Text = usage.Summary);
         if (Host is not { } owner) return;
-        actions.Add(("質問をAI送信し回答を別タブへ", () => _ = RunEditAsync(instruction.Text, true)));
+        actions.Add("質問をAI送信し回答を別タブへ", () => _ = RunEditAsync(instruction.Text, true));
         if (failed is { } f)
         {
-            actions.Add(("失敗した依頼を再送信", () =>
+            actions.Add("失敗した依頼を再送信", () =>
             {
                 if (result.Text != f.Body || result.SelectionStart != f.Start || result.SelectionLength != f.Length)
                 { status.Text = "対象が変わりました。範囲を確認してください"; return; }
                 _ = RunEditAsync(f.Prompt, f.Question);
-            }));
-            actions.Add(("失敗した指示を修正", () => { instruction.Text = f.Prompt; FocusPrompt(); }));
-            actions.Add(("エラー詳細をコピー", () =>
+            });
+            actions.Add("失敗した指示を修正", () => { instruction.Text = f.Prompt; FocusPrompt(); });
+            actions.Add("エラー詳細をコピー", () =>
             {
                 try { owner.WriteClipboard(() => Clipboard.SetText(f.Error), IsTemporary); }
                 catch (System.Runtime.InteropServices.ExternalException) { status.Text = "コピーできません"; }
-            }));
-            actions.Add(("エラーから設定へ", owner.ShowSettings));
+            });
+            actions.Add("エラーから設定へ", owner.ShowSettings);
         }
-        actions.Add(("本文フォントとサイズを設定", () =>
+    }
+
+    internal void HistoryMenu(MenuEntries menu)
+    {
+        if (Processing) return;
+        if (difference is not null)
         {
-            using var dialog = new FontDialog { Font = result.Font, MinSize = 7, MaxSize = 48, ShowEffects = false };
-            if (dialog.ShowDialog(this) == DialogResult.OK)
-                owner.SaveDisplay(owner.Options with { BodyFont = dialog.Font.Name, Points = (int)Math.Round(dialog.Font.SizeInPoints) });
-        }));
-        actions.Add(("タブ幅を設定", () =>
-        {
-            if (int.TryParse(QuickDialog.Input(this, "タブ幅 1～16", tabColumns.ToString()), out var width) && width is >= 1 and <= 16)
-                owner.SaveDisplay(owner.Options with { TabColumns = width });
-        }));
-        actions.Add(("現在の折り返し・行番号・文字サイズを既定にする", () =>
-            owner.SaveDisplay(owner.Options with { Wrap = result.WordWrap, LineNumbers = numbers != null,
-                BodyFont = result.Font.Name, Points = (int)Math.Round(result.Font.SizeInPoints) })));
+            menu.Add("この変更だけ戻す", RevertChange, "Ctrl+R");
+            menu.Add("本文に戻る", () => ShowDiff(), "Esc");
+            return;
+        }
+        menu.Add("原文と比較", () => ShowDiff(), "Ctrl+Shift+D", compare.Enabled);
+        menu.Add("直前の版と比較", ComparePrevious, "Ctrl+Alt+D");
+        menu.Add("バージョンを復元…", versions.PerformClick, enabled: versions.Enabled);
+        menu.Add("次の変更", () => GoToChange(false), "F7", changes.Count > 0);
+        menu.Add("前の変更", () => GoToChange(true), "Shift+F7", changes.Count > 0);
         foreach (var v in (aiVersions ?? []).Reverse())
         {
             string label = $"版 {v.Number} {v.Name} {v.Created:MM/dd HH:mm}";
-            actions.Add((label + " 別タブで開く", () => owner.OpenRelated(this, label, v.Text)));
+            var actions = menu.Sub(label);
+            actions.Add("この版と比較", () => ShowDiff(v.Text, label));
+            actions.Add("別タブで開く", () => Host?.OpenRelated(this, label, v.Text));
             if (v.Instruction is { } prompt)
-                actions.Add((label + " 指示を再利用", () => { instruction.Text = prompt; FocusPrompt(); }));
-            actions.Add((label + " 名前を変更", () =>
+                actions.Add("指示を再利用", () => { instruction.Text = prompt; FocusPrompt(); });
+            actions.Add("名前を変更", () =>
             {
                 if (QuickDialog.Input(this, "版の名前", v.Name ?? "") is not { Length: <= 80 } name || aiVersions is null) return;
                 aiVersions = aiVersions.Select(x => x == v ? x with { Name = name } : x).ToArray();
                 WorkspaceChanged?.Invoke();
-            }));
+            });
         }
     }
 }

@@ -122,6 +122,7 @@ internal sealed partial class PreviewForm
     {
         compact = !compact;
         tools.Visible = !compact;
+        if (MainMenuStrip is { } menu) menu.Visible = !compact;
         tabs.Region = compact ? new Region(tabs.DisplayRectangle) : null;
         if (tabs.SelectedTab is { } p && View(p) is TextItemView text) text.SetCompact(compact);
         if (tabs.SelectedTab is { } q && View(q) is ImageItemView image) image.SetCompact(compact);
@@ -173,14 +174,6 @@ internal sealed partial class PreviewForm
         AttachItem("結合", editor, temporary: temporary);
         ScheduleWorkspaceSave();
         if (ai) editor.FocusPrompt();
-    }
-
-    private void PickFormat()
-    {
-        var actions = new List<(string, Action)>();
-        foreach (var format in new[] { DataFormats.UnicodeText, DataFormats.Html, DataFormats.Rtf, DataFormats.FileDrop, DataFormats.Bitmap })
-            actions.Add(("取り込み  " + format, () => ImportFormat(format)));
-        QuickDialog.Choose(this, "クリップボード形式", actions);
     }
 
     internal void ImportFormat(string format)

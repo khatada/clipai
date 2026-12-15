@@ -427,7 +427,7 @@ internal sealed partial class TextItemView : UserControl
         menu.Items.Add(item);
     }
 
-    private void ShowMarkdown()
+    internal void ShowMarkdown()
     {
         RecordPendingManualEdit();
         using var preview = new MarkdownPreview(result.Text, FindForm() is PreviewForm { DarkMode: true });
