@@ -351,6 +351,9 @@ internal static class Program
         Click(imageTab, "画像をコピー");
         using (var crop = Clipboard.GetImage())
             Equal(new Size(4, 4), crop!.Size, "Copy only selected pixels");
+        Find<ImageItemView>(imageTab).Annotate("白塗り");
+        screenshot.ZoomAt(Point.Empty, 1);
+        screenshot.SelectPixels(corner, new Point(corner.X + 4, corner.Y + 4));
         ApproveOcr(window, imageTab, send: false);
         Equal(0, requests.Count, "Cancel does not upload the image");
         Equal(before, tabs.TabCount, "Cancel does not create a tab");
@@ -486,6 +489,7 @@ internal static class Program
             {
                 using var stream = new MemoryStream(Convert.FromBase64String(image!.Split(',')[1]));
                 using var submitted = Image.FromStream(stream);
+                Equal(Color.White.ToArgb(), ((Bitmap)submitted).GetPixel(2, 2).ToArgb(), "OCR receives masked pixels");
                 Equal(new Size(4, 4), submitted.Size, "OCR uploads only the selection");
             }
             if (Count == 2)
@@ -797,6 +801,13 @@ internal static class Program
     {
         using var client = new HttpClient(new PatchResponseHandler());
         var settings = new LlmSettings(LlmProvider.OpenRouter, "https://example.invalid/api/v1/responses", "test/model", "test-key");
+        using var questions = new HttpClient(new AnswerHandler());
+        var metrics = RequestUsage.Start();
+        var answer = Task.Run(() => PatchAgent.EditAsync("選択", "質問", settings, CancellationToken.None, questions, question: true))
+            .GetAwaiter().GetResult();
+        metrics.Stop();
+        Equal("回答", answer, "Answer without patch");
+        Equal(true, metrics.Summary.Contains("17 tokens", StringComparison.Ordinal), "Reported token usage");
         var edited = Task.Run(() => PatchAgent.EditAsync("原文", "編集", settings, CancellationToken.None, client))
             .GetAwaiter().GetResult();
         Equal("完了", edited, "Configured provider applied its V4A edit");
@@ -812,6 +823,22 @@ internal static class Program
             return;
         }
         throw new InvalidOperationException("An unresolved patch failure allowed a partial edit to be returned.");
+    }
+
+    private sealed class AnswerHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            Equal(false, body.RootElement.TryGetProperty("tools", out _), "Questions cannot edit");
+            Equal(false, body.RootElement.GetProperty("store").GetBoolean(), "Disable response storage");
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {"status":"completed","usage":{"total_tokens":17},"output":[{"type":"message","content":[{"type":"output_text","text":"回答"}]}]}
+                    """)
+            };
+        }
     }
 
     private sealed class PatchResponseHandler(bool mixedFailure = false) : HttpMessageHandler
