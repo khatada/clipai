@@ -523,7 +523,7 @@ internal static class Program
         Application.DoEvents();
         var tab = Find<TabControl>(window).SelectedTab!;
         var body = Find<TextBox>(tab, b => b.AcceptsTab);
-        body.Text = "共通\r\n会議は水曜日です";
+        PasteResult(body, "共通\r\n会議は水曜日です");
         Click(tab, "差分を表示");
         var diff = Find<RichTextBox>(tab);
         foreach (char c in "火水")
