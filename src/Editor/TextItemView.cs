@@ -63,6 +63,8 @@ internal sealed partial class TextItemView : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         result.Dock = DockStyle.Fill;
+        result.Font = WindowAppearance.BodyFont;
+        instruction.Font = WindowAppearance.UiFont;
         result.ScrollBars = ScrollBars.Both;
         result.WordWrap = false;
         result.HandleCreated += (_, _) => ApplyTabWidth();
@@ -107,7 +109,9 @@ internal sealed partial class TextItemView : UserControl
         result.MouseUp += SelectionTools;
         result.MouseDown += ChangeMenu;
 
-        edit.Margin = undo.Margin = compare.Margin = new Padding(12, 2, 2, 2);
+        edit.Anchor = AnchorStyles.None;
+        edit.Margin = new Padding(2, 2, 4, 2);
+        undo.Margin = compare.Margin = new Padding(12, 2, 2, 2);
         copy.SetDescription("コピー (Ctrl+Shift+C) · 既定動作は設定で変更");
         proofread.SetDescription("誤字・脱字を修正 (Ctrl+Shift+P)");
         compare.SetDescription("差分を表示 (Ctrl+Shift+D)");
@@ -553,6 +557,7 @@ internal sealed partial class TextItemView : UserControl
                     highlights.Add((start, display.Length - start, color));
             }
         }
+        canvas.Controls.Add(text);
         WindowAppearance.ApplyPalette(text, dark);
         text.Text = display.ToString();
         foreach (var (start, length, color) in highlights)
@@ -571,7 +576,6 @@ internal sealed partial class TextItemView : UserControl
         if (numbers is not null) numbers.Visible = false;
         difference = text;
         result.Visible = false;
-        canvas.Controls.Add(text);
         text.BringToFront();
         edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = false;
         undo.Enabled = redo.Enabled = versions.Enabled = false;

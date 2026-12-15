@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Remove="tests/**/*.cs" />
     <InternalsVisibleTo Include="ClipAi.GuiChecks" />
+    <PackageReference Include="Krypton.Toolkit" Version="110.26.11.334" />
     <PackageReference Include="DiffPlex" Version="1.9.0" />
     <PackageReference Include="Markdig" Version="1.6.0" />
   </ItemGroup>
