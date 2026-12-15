@@ -3,7 +3,7 @@ using Markdig;
 
 internal sealed partial class TextItemView
 {
-    private PreviewForm? Host => FindForm() as PreviewForm;
+    private PreviewForm? Host => OwnerWindow ?? FindForm() as PreviewForm;
     private ContextMenuStrip? popup;
     private PictureBox? side;
     private IconButton? sourceButton, sideButton;
