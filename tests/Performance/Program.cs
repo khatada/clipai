@@ -50,6 +50,7 @@ internal static class PerformanceProbe
                 var privateMiB = process.PrivateMemorySize64 / 1048576.0;
                 var workingMiB = process.WorkingSet64 / 1048576.0;
 
+                var imageCpu = process.TotalProcessorTime;
                 double? imageMs = null;
                 if (count > 0)
                 {
@@ -66,8 +67,26 @@ internal static class PerformanceProbe
                     imageMs = imageClock.Elapsed.TotalMilliseconds;
                 }
 
+                process.Refresh();
+                var imageCpuMs = (process.TotalProcessorTime - imageCpu).TotalMilliseconds;
+                var imagePrivate = process.PrivateMemorySize64 / 1048576.0;
+                tabs.SelectedIndex = 0;
+                editor.Focus();
+                var editCpu = process.TotalProcessorTime;
+                for (var i = 0; i < 100; i++)
+                {
+                    editor.Select(editor.TextLength, 0);
+                    editor.SelectedText = "あ";
+                    Application.DoEvents();
+                }
+                process.Refresh();
+                var editCpuMs = (process.TotalProcessorTime - editCpu).TotalMilliseconds;
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
+                    EditCpuMs = editCpuMs,
+                    EditPrivateMiB = process.PrivateMemorySize64 / 1048576.0,
+                    ImageCpuMs = imageCpuMs,
+                    ImagePrivateMiB = imagePrivate,
                     ReadyMs = readyMs,
                     IdleSeconds = idleClock.Elapsed.TotalSeconds,
                     IdleCpuMs = idleCpuMs,
