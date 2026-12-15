@@ -225,6 +225,8 @@ internal static class Program
         CheckConfiguredOcr(window, tabs, imageRequests);
         Console.WriteLine("PASS: screenshot OCR consent, configured LLM request, editable text tab");
         window.Close();
+        CheckWorkspaceCommands();
+        Console.WriteLine("PASS: tab order and recovery, editor commands, prompt history and selective rollback");
         CheckClipboardTextFallback();
         Console.WriteLine("PASS: unreadable PNG does not block clipboard text import");
         CheckLlmRouting();
@@ -332,6 +334,14 @@ internal static class Program
         var imageTab = tabs.TabPages[1];
         tabs.SelectedTab = imageTab;
         var before = tabs.TabCount;
+        var screenshot = Find<ScreenshotView>(imageTab);
+        screenshot.ZoomAt(Point.Empty, 1);
+        var corner = new Point((screenshot.Width - 13) / 2 + 2, (screenshot.Height - 9) / 2 + 2);
+        screenshot.SelectPixels(corner, new Point(corner.X + 4, corner.Y + 4));
+        Equal(new Size(4, 4), screenshot.Target.Size, "Selection in source pixels");
+        Click(imageTab, "画像をコピー");
+        using (var crop = Clipboard.GetImage())
+            Equal(new Size(4, 4), crop!.Size, "Copy only selected pixels");
         ApproveOcr(window, imageTab, send: false);
         Equal(0, requests.Count, "Cancel does not upload the image");
         Equal(before, tabs.TabCount, "Cancel does not create a tab");
@@ -343,6 +353,7 @@ internal static class Program
             Thread.Sleep(10);
         }
 
+        screenshot.ResetSelection();
         Equal(1, requests.Count, "One request after explicit approval");
         Equal(before + 1, tabs.TabCount, "OCR opens a text tab");
         Equal(true, Find<PictureBox>(imageTab).Image is not null, "Original image remains open");
@@ -453,6 +464,12 @@ internal static class Program
             Equal("test/vision", body.RootElement.GetProperty("model").GetString(), "OCR uses the configured model");
             var image = body.RootElement.GetProperty("input")[0].GetProperty("content")[1].GetProperty("image_url").GetString();
             Equal(true, image?.StartsWith("data:image/png;base64,iVBORw0KGgo", StringComparison.Ordinal) == true, "Submitted image is PNG");
+            if (Count == 1)
+            {
+                using var stream = new MemoryStream(Convert.FromBase64String(image!.Split(',')[1]));
+                using var submitted = Image.FromStream(stream);
+                Equal(new Size(4, 4), submitted.Size, "OCR uploads only the selection");
+            }
             if (Count == 2)
             {
                 SecondRequest.SetResult(token);
@@ -467,6 +484,76 @@ internal static class Program
             {
                 Content = new StringContent("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"抽出された文字"}]}]}""")
             };
+        }
+    }
+
+    private static void CheckWorkspaceCommands()
+    {
+        Clipboard.SetText("first\r\nkeep\r\nlast");
+        using var window = new PreviewForm((text, instruction, token) =>
+            Task.FromResult(instruction == "edit" ? "new\r\nkeep\r\nend" : "replacement"));
+        window.Show();
+        Application.DoEvents();
+        var tabs = Find<TabControl>(window);
+        var page = tabs.SelectedTab!;
+        Equal("first", page.Text, "Title uses first line");
+        var view = Find<TextItemView>(page);
+        var body = Find<TextBox>(view, box => box.AccessibleName == "本文");
+        var input = Find<TextBox>(view, box => box.AccessibleName == "AIへの指示");
+        view.FindNext("keep", false);
+        Equal("keep", body.SelectedText, "Search selects the match");
+        view.HandleShortcut(Keys.Alt | Keys.Z);
+        Equal(true, body.WordWrap, "Wrap enabled");
+        view.HandleShortcut(Keys.Control | Keys.L);
+        Equal(true, Find<Panel>(view, panel => panel.AccessibleName == "行番号").Visible, "Line gutter");
+        view.Transform("大文字");
+        Equal("first\r\nKEEP\r\nlast", body.Text, "Local conversion respects selection");
+        Click(page, "元に戻す");
+        body.Select(0, 0);
+        input.Text = "edit";
+        Click(page, "AI編集");
+        WaitForUi(() => body.Text.StartsWith("new", StringComparison.Ordinal));
+        input.Text = "draft";
+        input.Focus();
+        view.HandleShortcut(Keys.Alt | Keys.Up);
+        Equal("edit", input.Text, "Recall instruction");
+        view.HandleShortcut(Keys.Alt | Keys.Down);
+        Equal("draft", input.Text, "Restore prompt draft");
+        view.HandleShortcut(Keys.Control | Keys.Alt | Keys.D);
+        var diff = Find<RichTextBox>(page);
+        diff.Select(diff.Text.IndexOf("+ new", StringComparison.Ordinal), 0);
+        view.RevertChange();
+        Equal("first\r\nkeep\r\nend", body.Text, "Only one block reverted");
+        Click(page, "元に戻す");
+        Equal("new\r\nkeep\r\nend", body.Text, "Undo selective revert");
+        view.SetSavedInstruction("edit\r\nother");
+        view.HandleShortcut(Keys.Control | Keys.D2);
+        WaitForUi(() => body.Text == "replacement");
+        view.HandleShortcut(Keys.Control | Keys.Alt | Keys.D);
+        Equal(true, Find<RichTextBox>(page).Text.Contains("- new", StringComparison.Ordinal), "Previous AI version");
+        view.HandleShortcut(Keys.Escape);
+        Clipboard.SetText("second");
+        Click(window, "クリップボードから追加");
+        window.MoveTab(page, 1);
+        Equal(page, tabs.TabPages[1], "Reorder");
+        window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.T);
+        Equal(2, tabs.TabCount, "No closed items yet");
+        CloseCurrent();
+        window.Reopen();
+        Equal("replacement", Find<TextBox>(tabs.SelectedTab!, box => box.AccessibleName == "本文").Text, "Reopen text");
+        using var bitmap = new Bitmap(80, 40);
+        Clipboard.SetImage(bitmap);
+        Click(window, "クリップボードから追加");
+        CloseCurrent();
+        window.Reopen();
+        Equal(bitmap.Size, Find<PictureBox>(tabs.SelectedTab!).Image!.Size, "Reopen unsaved image");
+        window.Close();
+
+        void CloseCurrent()
+        {
+            var bounds = ((EditorTabs)tabs).CloseBounds(tabs.SelectedIndex);
+            SendMessage(tabs.Handle, 0x0201, IntPtr.Zero, (IntPtr)(bounds.Left + 2 | ((bounds.Top + 2) << 16)));
+            Application.DoEvents();
         }
     }
 
