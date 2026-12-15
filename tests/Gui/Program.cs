@@ -220,18 +220,15 @@ internal static class Program
         EditSettings(window, dialog =>
             Find<TextBox>(dialog, box => box.AccessibleName == "定型指示").Clear(), accept: true);
         Equal(false, savedAction.Visible, "Clearing the instruction hides the action");
-        var versionButton = FindAction(firstTextTab, "AI編集のバージョン");
         Click(firstTextTab, "AI編集のバージョン");
-        var versionMenu = versionButton.ContextMenuStrip!;
-        Equal(5, versionMenu.Items.Count, "Four AI versions plus the imported original");
-        versionMenu.Items.Cast<ToolStripMenuItem>().Single(item => item.Text == "AI編集 2").PerformClick();
-        versionMenu.Close();
+        var pane = Find<Panel>(firstTextTab, panel => panel.AccessibleName == "AI編集履歴");
+        Equal(5, pane.Controls.OfType<Button>().Count(), "Four AI versions plus the imported original");
+        Find<Button>(pane, b => b.AccessibleName == "AI編集 2を復元").PerformClick();
         Equal("AIで編集した文", result.Text, "A previous AI version is restored in the editor");
         Click(firstTextTab, "元に戻す");
         Equal("手入力2", result.Text, "Restoring a version preserves the current draft in undo history");
         Click(firstTextTab, "AI編集のバージョン");
-        versionMenu.Items.Cast<ToolStripMenuItem>().Single(item => item.Text == "取り込んだ原文").PerformClick();
-        versionMenu.Close();
+        Find<Button>(firstTextTab, b => b.AccessibleName == "取り込んだ原文を復元").PerformClick();
         Equal("元の文章", result.Text, "Imported original can be restored");
         var headers = (EditorTabs)tabs;
         var close = headers.CloseBounds(headers.TabPages.IndexOf(secondTextTab));

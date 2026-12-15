@@ -26,7 +26,7 @@ internal sealed partial class TextItemView : UserControl
     private readonly IconButton compare = new IconButton("\uE8AB", "差分を表示") { Enabled = false };
     private readonly IconButton copy = new IconButton("\uE8C8", "結果をコピー") { Enabled = false };
     private readonly Button versions = new IconButton("\uE81C", "AI編集のバージョン") { Enabled = false };
-    private ContextMenuStrip? versionMenu;
+    private Panel? revisionPane;
     private AiVersion[]? aiVersions;
     private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 8, 0, 0) };
     private readonly CancellationTokenSource lifetime = new();
@@ -109,6 +109,9 @@ internal sealed partial class TextItemView : UserControl
         result.MouseUp += SelectionTools;
         result.MouseDown += ChangeMenu;
 
+        edit.Text = "▷  Ctrl+Enter";
+        edit.Font = WindowAppearance.UiFont;
+        edit.Width = 114;
         edit.Anchor = AnchorStyles.None;
         edit.Margin = new Padding(2, 2, 4, 2);
         undo.Margin = compare.Margin = new Padding(12, 2, 2, 2);
@@ -157,7 +160,6 @@ internal sealed partial class TextItemView : UserControl
             lifetime.Dispose();
             editorFont?.Dispose();
             popup?.Dispose();
-            versionMenu?.Dispose();
             ActionBar.Dispose();
         };
         edit.Click += async (_, _) => await RunEditAsync(instruction.Text);
@@ -247,6 +249,7 @@ internal sealed partial class TextItemView : UserControl
         activeRequest = request;
         Parent?.Parent?.Invalidate();
         cancel.Visible = cancel.Enabled = true;
+        CloseRevisions();
         edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = result.Enabled = false;
         UpdateResultActions();
         status.Text = scope.IsSelection ? "選択範囲を編集中…" : "本文を編集中…";
@@ -390,45 +393,94 @@ internal sealed partial class TextItemView : UserControl
         aiVersions = [.. previous.AsSpan(start), new AiVersion(number, text, IsTemporary || prompt.Length > 4096 ? null : prompt, DateTimeOffset.Now)];
     }
 
-    private void ShowVersions()
+    private void CloseRevisions()
     {
-        RecordPendingManualEdit();
-        var menu = versionMenu ??= new ContextMenuStrip();
-        versions.ContextMenuStrip = menu;
-        while (menu.Items.Count > 0)
-        {
-            var oldItem = menu.Items[0];
-            menu.Items.RemoveAt(0);
-            oldItem.Dispose();
-        }
-
-        if (aiVersions is not null)
-            for (var i = aiVersions.Length - 1; i >= 0; i--)
-            {
-                var version = aiVersions[i];
-                AddVersionItem(menu, $"AI編集 {version.Number}", version.Text);
-                if (menu.Items[menu.Items.Count - 1] is ToolStripMenuItem item)
-                {
-                    item.ShortcutKeyDisplayString = $"{version.Created:MM/dd HH:mm} {version.Name}";
-                    item.ToolTipText = version.Instruction ?? "";
-                }
-            }
-        AddVersionItem(menu, "取り込んだ原文", original);
-        menu.Show(versions, new Point(0, versions.Height));
+        revisionPane?.Dispose();
+        revisionPane = null;
     }
 
-    private void AddVersionItem(ContextMenuStrip menu, string label, string text)
+    private void ShowVersions()
     {
-        var item = new ToolStripMenuItem(label) { Checked = text == result.Text };
-        item.Click += (_, _) =>
+        if (revisionPane is not null)
         {
-            history.Record(new TextEditState(text, true));
-            RestoreResult();
-            UpdateResultActions();
-            WorkspaceChanged?.Invoke();
-            status.Text = $"{label}に戻しました";
+            CloseRevisions();
+            result.Focus();
+            return;
+        }
+        if (Processing || difference is not null) return;
+        RecordPendingManualEdit();
+        var pane = revisionPane = new Panel
+        {
+            Dock = DockStyle.Right, AutoScroll = true, AccessibleName = "AI編集履歴",
+            Width = Math.Min(LogicalToDeviceUnits(258), canvas.ClientSize.Width / 3),
+            Padding = new Padding(8)
         };
-        menu.Items.Add(item);
+        var current = result.Text;
+        Button? active = null;
+        void AddRevision(string label, string caption, string text)
+        {
+            var action = new Button
+            {
+                AccessibleName = label + "を復元", Text = caption, UseMnemonic = false,
+                TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Top,
+                Height = Font.Height * 3 + 8, AutoEllipsis = true, Padding = new Padding(6, 0, 6, 0)
+            };
+            if (current == text)
+            {
+                if (active is not null) active.Tag = null;
+                active = action;
+                action.Tag = "ActiveRevision";
+            }
+            action.FlatAppearance.BorderSize = 0;
+            action.Click += (_, _) =>
+            {
+                if (Processing || difference is not null) return;
+                RecordPendingManualEdit();
+                CloseRevisions();
+                if (result.Text == text) return;
+                history.Record(new TextEditState(text, true));
+                RestoreResult();
+                UpdateResultActions();
+                WorkspaceChanged?.Invoke();
+                status.Text = $"{label}に戻しました";
+                result.Focus();
+            };
+            pane.Controls.Add(action);
+        }
+
+        AddRevision("取り込んだ原文", "↶  元の文章", original);
+        foreach (var version in aiVersions ?? [])
+        {
+            var label = $"AI編集 {version.Number}";
+            var name = string.IsNullOrWhiteSpace(version.Name) ? version.Instruction?.ReplaceLineEndings(" ").Trim() : version.Name;
+            if (string.IsNullOrWhiteSpace(name)) name = label;
+            if (name.Length > 15) name = name[..(char.IsHighSurrogate(name[14]) ? 14 : 15)] + "…";
+            AddRevision(label, $"↶  {name}\n    {version.Created:MM/dd HH:mm}  ·  復元", version.Text);
+        }
+        if (active is not null)
+        {
+            var caption = active.Text;
+            active.Text = "◉  現在の版  ·  " + caption.Split('\n')[0][2..];
+            void ClearActive(object? sender, EventArgs args)
+            {
+                result.TextChanged -= ClearActive;
+                active.Text = caption;
+                active.Tag = null;
+                active.FlatAppearance.BorderSize = 0;
+                WindowAppearance.ApplyPalette(active, Host is { DarkMode: true });
+            }
+            result.TextChanged += ClearActive;
+            pane.Disposed += (_, _) => result.TextChanged -= ClearActive;
+        }
+        var header = new Panel { Dock = DockStyle.Top, Height = Font.Height * 2 + 6 };
+        var close = new IconButton("\uE711", "履歴を閉じる") { Dock = DockStyle.Right };
+        close.Click += (_, _) => { CloseRevisions(); result.Focus(); };
+        header.Controls.Add(new Label { Text = "  AI編集履歴", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft });
+        header.Controls.Add(close);
+        pane.Controls.Add(header);
+        canvas.Controls.Add(pane);
+        pane.SendToBack();
+        WindowAppearance.ApplyPalette(pane, Host is { DarkMode: true });
     }
 
     internal void ShowMarkdown()
@@ -519,6 +571,7 @@ internal sealed partial class TextItemView : UserControl
             return;
         }
 
+        CloseRevisions();
         var text = new RichTextBox
         {
             Dock = DockStyle.Fill,

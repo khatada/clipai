@@ -266,14 +266,14 @@ internal sealed partial class PreviewForm : Form
         var selected = e.Index == tabs.SelectedIndex;
         var highContrast = SystemInformation.HighContrast;
         var surface = highContrast ? SystemColors.Control : DarkMode
-            ? Color.FromArgb(39, 42, 48) : Color.FromArgb(234, 238, 245);
-        using var background = new SolidBrush(selected && !highContrast ? (DarkMode ? Color.FromArgb(46, 64, 90) : Color.FromArgb(222, 234, 255)) : surface);
+            ? Color.FromArgb(32, 32, 37) : Color.FromArgb(234, 238, 245);
+        using var background = new SolidBrush(selected && !highContrast ? (DarkMode ? Color.FromArgb(70, 63, 99) : Color.FromArgb(222, 234, 255)) : surface);
         e.Graphics.FillRectangle(background, e.Bounds);
         if (selected)
         {
             using var accent = new SolidBrush(highContrast ? SystemColors.Highlight :
-                DarkMode ? Color.FromArgb(145, 176, 255) : Color.FromArgb(58, 92, 192));
-            e.Graphics.FillRectangle(accent, e.Bounds.X, e.Bounds.Y, e.Bounds.Width, 3);
+                DarkMode ? Color.FromArgb(192, 172, 255) : Color.FromArgb(58, 92, 192));
+            e.Graphics.FillRectangle(accent, e.Bounds.X, e.Bounds.Bottom - 3, e.Bounds.Width, 3);
         }
 
         var close = tabs.CloseBounds(e.Index);
