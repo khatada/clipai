@@ -1255,8 +1255,7 @@ internal static class Program
             window.Show();
             var tabs = Find<TabControl>(window);
             WaitForUi(() => Descendants(window).OfType<Button>().Any(button => button.Text == "画像を再読み込み"));
-            Equal(tabs.GetTabRect(0).Size, tabs.GetTabRect(1).Size, "Fixed tab dimensions");
-        var imageTab = tabs.SelectedTab!;
+            var imageTab = tabs.SelectedTab!;
             Equal(1, tabs.TabCount, "A failed load keeps the image tab");
 
             using (var bitmap = new Bitmap(7, 5))
@@ -1430,6 +1429,7 @@ internal static class Program
         Click(window, "クリップボードから追加");
 
         Equal(2, tabs.TabCount, "Image imported into its own tab");
+        Equal(tabs.GetTabRect(0).Size, tabs.GetTabRect(1).Size, "Fixed tab dimensions");
         var imageTab = tabs.SelectedTab!;
         CheckToolbarPosition(FindAction(imageTab, "画像をコピー"), tabs);
         Equal(0, CountVisibleActions(window, "AI編集"), "Text actions are hidden on the image tab");
