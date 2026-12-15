@@ -1090,7 +1090,7 @@ internal sealed partial class TextItemView : UserControl
         result.MouseDown += ChangeMenu;
 
         edit.Margin = undo.Margin = compare.Margin = new Padding(12, 2, 2, 2);
-        copy.SetDescription("本文全体をコピー (Ctrl+Shift+C)");
+        copy.SetDescription("コピー (Ctrl+Shift+C) · 既定動作は設定で変更");
         proofread.SetDescription("誤字・脱字を修正 (Ctrl+Shift+P)");
         compare.SetDescription("差分を表示 (Ctrl+Shift+D)");
         var moreCopy = new IconButton("\uE70D", "コピー方法を選択") { Width = 24, Margin = new Padding(0, 2, 2, 2) };
@@ -1292,7 +1292,7 @@ internal sealed partial class TextItemView : UserControl
         redo.Enabled = result.Enabled && history.CanRedo;
         var text = result.Text;
         compare.Enabled = result.Enabled && !string.Equals(text, original, StringComparison.Ordinal);
-        copy.Enabled = result.Enabled && text.Length > 0;
+        copy.Enabled = result.Enabled && (text.Length > 0 || (Host?.Options.CopyMode == 3 && original.Length > 0));
         versions.Enabled = result.Enabled && (aiVersions is { Length: > 0 } || compare.Enabled);
     }
 
