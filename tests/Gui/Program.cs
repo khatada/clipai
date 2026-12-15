@@ -558,6 +558,7 @@ internal static class Program
         CloseCurrent();
         window.Reopen();
         Equal(bitmap.Size, Find<PictureBox>(tabs.SelectedTab!).Image!.Size, "Reopen unsaved image");
+        Clipboard.SetText("sentinel");
         window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Enter);
         using (var copy = Clipboard.GetImage())
             Equal(bitmap.Size, copy!.Size, "Copy before returning");
@@ -569,7 +570,7 @@ internal static class Program
         {
             var settings = new AppSettings() { SavedInstruction = "a=b\\c\r\n二番目=2\r\n#3" };
             settings.Save(path);
-            Equal(settings.SavedInstruction, AppSettings.Load(path).SavedInstruction, "Multiple INI instructions");
+            Equal(settings.SavedInstruction, AppSettings.Load(path)?.SavedInstruction, "Multiple INI instructions");
         }
         finally { File.Delete(path); }
 
