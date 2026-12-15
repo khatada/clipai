@@ -92,7 +92,9 @@ internal static class Program
         }, accept: true);
         Equal(lightBackground, editor.BackColor, "Light palette restored");
         Console.WriteLine("PASS: settings dialog applies appearance and respects cancel");
+        var copyPosition = FindAction(firstTextTab, "結果をコピー").PointToScreen(Point.Empty);
         CheckImageRoundTrip(window, tabs);
+        Equal(copyPosition, FindAction(window, "画像をコピー").PointToScreen(Point.Empty), "Copy stays in place");
         Console.WriteLine("PASS: image import, preview and clipboard round trip");
 
         tabs.SelectedTab = firstTextTab;
@@ -102,7 +104,7 @@ internal static class Program
         Equal(true, FindAction(firstTextTab, "元に戻す").Enabled, "First manual edit entered history");
         PasteResult(result, "手入力2");
         CheckDiff(window, firstTextTab);
-        Console.WriteLine("PASS: diff dialog shows removed and added text");
+        Console.WriteLine("PASS: inline diff shows removed and added text");
 
         Click(firstTextTab, "元に戻す");
         Equal("手入力1", result.Text, "Undo manual input");
@@ -117,8 +119,22 @@ internal static class Program
         Click(firstTextTab, "やり直す");
         Equal("AIで編集した文章", result.Text, "Redo AI response");
 
-        Find<TextBox>(firstTextTab, box => box.AccessibleName == "AIへの指示").Text = "短く\r\n意味は保つ";
+        var prompt = Find<TextBox>(firstTextTab, box => box.AccessibleName == "AIへの指示");
+        var compact = prompt.Height;
+        prompt.Text = "1\r\n2\r\n3\r\n4\r\n5";
+        Application.DoEvents();
+        var expanded = prompt.Height;
+        Equal(true, expanded > compact, "Prompt grows");
+        prompt.AppendText("\r\n6");
+        Equal(expanded, prompt.Height, "Prompt capped at five lines");
+        prompt.Text = "短く\r\n意味は保つ";
+        Application.DoEvents();
+        Equal(true, prompt.Height < expanded, "Prompt shrinks");
+        var scope = Find<Label>(firstTextTab, label => label.AccessibleName == "AI送信対象");
+        result.Select(0, 0);
+        Equal("AI送信対象  全文", scope.Text, "Scope before selecting");
         result.Select(result.Text.IndexOf("文章", StringComparison.Ordinal), "文章".Length);
+        Equal("AI送信対象  選択範囲", scope.Text, "Scope before sending");
         Click(firstTextTab, "AI編集");
         Equal(2, requests.Count, "One follow-up AI request");
         Equal("文章", requests[1], "Only the selected part of the current result was sent");
@@ -1025,40 +1041,25 @@ internal static class Program
 
     private static void CheckDiff(PreviewForm window, TabPage tab)
     {
-        bool verified = false;
-        Exception? failure = null;
-        window.BeginInvoke((Action)(() =>
-        {
-            var dialog = Application.OpenForms.Cast<Form>().SingleOrDefault(form => form.Text == "原文と編集結果の差分");
-            try
-            {
-                if (dialog is null)
-                    throw new InvalidOperationException("The diff window did not open.");
-
-                var diff = Find<RichTextBox>(dialog);
-                var removed = diff.Text.IndexOf("- 元の文章", StringComparison.Ordinal);
-                var added = diff.Text.IndexOf("+ 手入力2", StringComparison.Ordinal);
-                Equal(true, removed >= 0 && added >= 0, "Diff includes removed and added lines");
-                diff.Select(removed, 1);
-                Equal(Color.MistyRose.ToArgb(), diff.SelectionBackColor.ToArgb(), "Removed line color");
-                diff.Select(added, 1);
-                Equal(Color.Honeydew.ToArgb(), diff.SelectionBackColor.ToArgb(), "Added line color");
-                verified = true;
-            }
-            catch (Exception ex)
-            {
-                failure = ex;
-            }
-            finally
-            {
-                dialog?.Close();
-            }
-        }));
-
+        var editor = Find<TextBox>(tab, box => box.AccessibleName == "本文");
+        editor.Select(0, 2);
         Click(tab, "差分を表示");
-        if (failure is not null)
-            throw new InvalidOperationException("Diff window check failed.", failure);
-        Equal(true, verified, "Diff dialog was inspected");
+        var diff = Find<RichTextBox>(tab);
+        Equal(true, diff.Visible && diff.ReadOnly && !editor.Visible, "Inline read-only comparison");
+        Equal(false, FindAction(window, "AI編集").Enabled, "No AI edits in comparison");
+        var removed = diff.Text.IndexOf("- 元の文章", StringComparison.Ordinal);
+        var added = diff.Text.IndexOf("+ 手入力2", StringComparison.Ordinal);
+        Equal(true, removed >= 0 && added >= 0, "Diff includes removed and added lines");
+        diff.Select(removed, 1);
+        Equal(Color.MistyRose.ToArgb(), diff.SelectionBackColor.ToArgb(), "Removed line color");
+        diff.Select(added, 1);
+        Equal(Color.Honeydew.ToArgb(), diff.SelectionBackColor.ToArgb(), "Added line color");
+        Click(tab, "結果をコピー");
+        Equal("手入力2", Clipboard.GetText(), "Copy excludes diff markers");
+        Equal(true, Find<TextItemView>(tab).HandleShortcut(Keys.Escape), "Escape closes comparison");
+        Equal(true, editor.Visible && diff.IsDisposed, "Editor restored and comparison released");
+        Equal(2, editor.SelectionLength, "Selection retained");
+        editor.Select(0, 0);
     }
 
     private static void PasteResult(TextBox editor, string value)
