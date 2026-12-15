@@ -194,7 +194,8 @@ internal sealed partial class PreviewForm
                 return;
             }
             string body = format == DataFormats.FileDrop ? string.Join(Environment.NewLine, Clipboard.GetFileDropList().Cast<string>())
-                : Clipboard.GetData(format) as string ?? "";
+                : Clipboard.GetText(format == DataFormats.Html ? TextDataFormat.Html :
+                    format == DataFormats.Rtf ? TextDataFormat.Rtf : TextDataFormat.UnicodeText);
             if (body.Length == 0) { status.Text = "指定形式がありません"; return; }
             var editor = new TextItemView(body, editText);
             AddItem(format, editor);
