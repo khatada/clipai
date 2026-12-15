@@ -69,6 +69,20 @@ internal static class Program
         Equal(1, tabs.TabCount, "Initial text tab");
         var firstTextTab = tabs.SelectedTab!;
         var editor = Find<TextBox>(firstTextTab, box => box.AccessibleName == "本文");
+        void CheckEditorEdges()
+        {
+            var origin = firstTextTab.PointToClient(editor.PointToScreen(Point.Empty));
+            Equal(Point.Empty, origin, "Body starts at the tab client origin");
+            Equal(firstTextTab.ClientSize.Width, editor.Width, "Body spans full tab width");
+        }
+        CheckEditorEdges();
+        var initialSize = window.Size;
+        window.Width = window.MinimumSize.Width;
+        Application.DoEvents();
+        CheckEditorEdges();
+        window.Size = initialSize;
+        Application.DoEvents();
+        CheckEditorEdges();
         var lightBackground = editor.BackColor;
         CheckToolbarPosition(FindAction(firstTextTab, "結果をコピー"), tabs);
         Equal(true, FindAction(firstTextTab, "AI編集").PointToScreen(Point.Empty).Y > editor.PointToScreen(Point.Empty).Y,
