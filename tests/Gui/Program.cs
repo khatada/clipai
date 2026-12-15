@@ -123,6 +123,8 @@ internal static class Program
         Equal(2, requests.Count, "One follow-up AI request");
         Equal("文章", requests[1], "Only the selected part of the current result was sent");
         Equal("AIで編集した文", result.Text, "Follow-up preserved the rest of the result");
+        Equal("文", result.SelectedText, "The revised span stays selected for a follow-up edit");
+        Equal("AIで編集した".Length, result.SelectionStart, "Selection starts at the original edit boundary");
         Click(firstTextTab, "元に戻す");
         Equal("AIで編集した文章", result.Text, "One undo restores the earlier AI result");
         Click(firstTextTab, "やり直す");
