@@ -372,7 +372,7 @@ internal sealed partial class PreviewForm
         var bytes = await File.ReadAllBytesAsync(path);
         string text;
         string encoding;
-        if (bytes.AsSpan().StartsWith([0xEF, 0xBB, 0xBF]))
+        if (bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }))
         {
             text = new UTF8Encoding(true, true).GetString(bytes, 3, bytes.Length - 3);
             encoding = "utf-8-bom";
