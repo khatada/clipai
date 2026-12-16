@@ -59,8 +59,27 @@ internal sealed partial class PreviewForm
 
         Group("ファイル(&F)", m =>
         {
+            var hasContent = Editor() is not null || Picture() is not null;
             m.Add("新規タブ", NewDraft, "Ctrl+N");
-            m.Add("名前を付けて保存…", SaveTabAs, "Ctrl+S", Editor() is not null || Picture() is not null);
+            m.Add("開く…", OpenFiles, "Ctrl+O");
+            var recent = m.Sub("最近使ったファイル");
+            var files = RecentFiles();
+            if (files.Length == 0)
+                recent.Add("履歴はありません", () => { }, enabled: false);
+            else
+                foreach (var path in files)
+                    recent.Add(Path.GetFileName(path), () => OpenRecent(path));
+            m.Add("上書き保存", SaveTab, "Ctrl+S", hasContent);
+            m.Add("名前を付けて保存…", SaveTabAs, "Ctrl+Shift+S", hasContent);
+            var encoding = m.Sub("文字コード");
+            encoding.Add("UTF-8", () => SetFileEncoding("utf-8"), enabled: Editor() is not null, check: FileEncodingIs("utf-8"));
+            encoding.Add("UTF-8 (BOM付き)", () => SetFileEncoding("utf-8-bom"), enabled: Editor() is not null, check: FileEncodingIs("utf-8-bom"));
+            encoding.Add("Shift_JIS", () => SetFileEncoding("shift_jis"), enabled: Editor() is not null, check: FileEncodingIs("shift_jis"));
+            var newline = m.Sub("改行コード");
+            newline.Add("CRLF (Windows)", () => SetFileNewLine("CRLF"), enabled: Editor() is not null, check: FileNewLineIs("CRLF"));
+            newline.Add("LF", () => SetFileNewLine("LF"), enabled: Editor() is not null, check: FileNewLineIs("LF"));
+            m.Add("保存済みファイルと比較", CompareWithSavedFile, enabled: HasBoundTextFile);
+            m.Add("前回保存前の内容を復元", RestorePreviousSave, enabled: HasBoundFile);
             m.Add("一時タブ", () => WorkspaceKey(Keys.Control | Keys.Shift | Keys.N), "Ctrl+Shift+N");
             m.Divide();
             m.Add("クリップボードから取り込み", AddClipboardItem, "Ctrl+Shift+V");
@@ -78,6 +97,7 @@ internal sealed partial class PreviewForm
                 tabs.SelectedTab is { } p && !pinned.Contains(p) && !floating.ContainsKey(p));
             m.Add("終了", Close);
         });
+
         Group("編集(&E)", m =>
         {
             Editor()?.EditMenu(m);
