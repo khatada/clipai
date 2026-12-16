@@ -361,6 +361,23 @@ internal static class Program
             formatted.SelectionFont.Size > formatted.Font.Size, "Heading font is larger and bold");
         formatted.Select(bold, 1);
         Equal(true, formatted.SelectionFont?.Bold == true, "Strong emphasis is rendered");
+
+        var originalSize = window.Size;
+        editor.Select(2, 3);
+        window.Width = window.MinimumSize.Width;
+        Application.DoEvents();
+        var side = formatted.Parent!;
+        Equal(TextItemView.ReviewPaneWidth(side.Parent!.ClientSize.Width, window.DeviceDpi), side.Width,
+            "Narrow Markdown uses adaptive width");
+        Equal(true, editor.Width * 96 / window.DeviceDpi >= 260, "Narrow Markdown keeps source readable");
+        Equal(true, side.Width <= side.Parent.ClientSize.Width * 42 / 100, "Narrow pane yields space to source");
+        Equal(3, editor.SelectionLength, "Resize preserves source selection");
+        var logical = TextItemView.ReviewPaneWidth(550, 96);
+        var scaled = TextItemView.ReviewPaneWidth(825, 144);
+        Equal(true, Math.Abs(scaled - logical * 1.5) <= 1, "Adaptive width scales at 150 percent DPI");
+        window.Size = originalSize;
+        Application.DoEvents();
+
         Equal(true, Find<TextItemView>(tab).HandleShortcut(Keys.Escape), "Esc closes Markdown");
         Equal(true, formatted.IsDisposed && editor.Visible, "Release preview");
     }
@@ -1694,6 +1711,14 @@ internal static class Program
         Click(tab, "差分を表示");
         var diff = Find<RichTextBox>(tab);
         Equal(true, diff.Visible && diff.ReadOnly && editor.Visible && editor.ReadOnly && diff.PointToScreen(Point.Empty).X >= editor.PointToScreen(new Point(editor.Width, 0)).X, "Read-only comparison beside body");
+        var originalSize = window.Size;
+        window.Width = window.MinimumSize.Width;
+        Application.DoEvents();
+        Equal(true, editor.Width * 96 / window.DeviceDpi >= 260, "Narrow diff keeps source readable");
+        Equal(true, diff.Parent!.Width <= diff.Parent.Parent!.ClientSize.Width * 42 / 100,
+            "Narrow diff yields space to source");
+        window.Size = originalSize;
+        Application.DoEvents();
         Equal(false, FindAction(window, "AI編集").Enabled, "No AI edits in comparison");
         var removed = diff.Text.IndexOf("- 元の文章", StringComparison.Ordinal);
         var added = diff.Text.IndexOf("+ 手入力2", StringComparison.Ordinal);

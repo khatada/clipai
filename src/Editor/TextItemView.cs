@@ -507,10 +507,22 @@ internal sealed partial class TextItemView : UserControl
         reviewPane = null;
     }
 
+    internal static int ReviewPaneWidth(int clientWidth, int dpi)
+    {
+        int Scale(int logical) => (int)Math.Round(logical * Math.Max(96, dpi) / 96d);
+        var maximum = Math.Max(0, clientWidth - Scale(280));
+        var minimum = Math.Min(Scale(200), maximum);
+        var preferred = clientWidth < Scale(900)
+            ? (int)Math.Round(clientWidth * 0.38)
+            : clientWidth / 2;
+        return Math.Clamp(preferred, minimum, maximum);
+    }
+
     private void ShowSide(RichTextBox view, string title, Action close)
     {
         var pane = reviewPane = new Panel { Dock = DockStyle.Right, AccessibleName = title };
-        void ResizePane(object? sender, EventArgs args) => pane.Width = canvas.ClientSize.Width / 2;
+        void ResizePane(object? sender, EventArgs args) =>
+            pane.Width = ReviewPaneWidth(canvas.ClientSize.Width, DeviceDpi);
         ResizePane(null, EventArgs.Empty);
         canvas.Resize += ResizePane;
         pane.Disposed += (_, _) => canvas.Resize -= ResizePane;
