@@ -741,8 +741,12 @@ internal static class Program
         try
         {
             Clipboard.SetText("unchanged");
-            using (var window = new PreviewForm((body, instruction, token) => Task.FromResult("after\r\nkeep\r\nlast"),
-                workspaceDirectory: dir))
+            string? quickInstruction = null;
+            using (var window = new PreviewForm((body, instruction, token) =>
+                {
+                    quickInstruction = instruction;
+                    return Task.FromResult("after\r\nkeep\r\nlast");
+                }, workspaceDirectory: dir))
             {
                 window.Show();
                 Application.DoEvents();
@@ -797,6 +801,21 @@ internal static class Program
                     window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Q);
                     Equal(previousSize, window.Size, "Exit compact mode");
                 }
+                Clipboard.SetText("クイック指示の原文");
+                window.BeginInvoke((Action)(() =>
+                {
+                    var dialog = Application.OpenForms.Cast<Form>().Single(form => form.Text == "クイック操作");
+                    Find<TextBox>(dialog).Text = "箇条書きに整える";
+                    var choices = Find<ListBox>(dialog);
+                    Equal(1, choices.Items.Count, "Unmatched quick text becomes an AI instruction");
+                    Equal("AI送信  箇条書きに整える", choices.Items[0]?.ToString(), "Quick instruction is explicit");
+                    dialog.DialogResult = DialogResult.OK;
+                }));
+                window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Q);
+                WaitForUi(() => quickInstruction == "箇条書きに整える");
+                Equal("クイック指示の原文", Find<TextItemView>(tabs.SelectedTab!).SourceText, "Quick AI uses imported clipboard text");
+                window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Q);
+                Equal(previousSize, window.Size, "Exit quick instruction mode");
                 window.Size = new Size(760, 450);
                 window.Close();
             }
