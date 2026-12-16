@@ -92,6 +92,22 @@ internal static class Program
         window.Size = initialSize;
         Application.DoEvents();
         CheckEditorEdges();
+        void CheckIcons()
+        {
+            var toolbar = FindAction(firstTextTab, "結果をコピー").Parent!;
+            Equal(255, (int)toolbar.BackColor.A, "Action area stays opaque");
+            Equal(255, (int)toolbar.Parent!.BackColor.A, "Toolbar stays opaque");
+            foreach (var icon in Descendants(toolbar.Parent).OfType<IconButton>().Where(icon => icon.Visible))
+            {
+                using var bitmap = new Bitmap(icon.Width, icon.Height);
+                icon.DrawToBitmap(bitmap, icon.ClientRectangle);
+                bool Ink(int y) => Enumerable.Range(1, bitmap.Width - 2)
+                    .Any(x => bitmap.GetPixel(x, y) != bitmap.GetPixel(0, 0));
+                Equal(false, Ink(0) || Ink(bitmap.Height - 1), $"Glyph clears top and bottom: {icon.AccessibleName}");
+                Equal(true, Enumerable.Range(1, bitmap.Height - 2).Any(Ink), $"Visible glyph: {icon.AccessibleName}");
+            }
+        }
+        CheckIcons();
         var lightBackground = editor.BackColor;
         CheckToolbarPosition(FindAction(firstTextTab, "結果をコピー"), tabs);
         Equal(true, FindAction(firstTextTab, "AI編集").PointToScreen(Point.Empty).Y > editor.PointToScreen(Point.Empty).Y,
@@ -105,6 +121,7 @@ internal static class Program
         }, accept: true);
         Equal(TabDrawMode.OwnerDrawFixed, tabs.DrawMode, "Dark tab headers");
         Equal(true, editor.BackColor.GetBrightness() < lightBackground.GetBrightness(), "Dark editor background");
+        CheckIcons();
         Equal(1.0, window.Opacity, "Foreground controls remain opaque");
 
         EditSettings(window, dialog => Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = false,
