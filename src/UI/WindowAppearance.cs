@@ -53,19 +53,34 @@ internal static class WindowAppearance
     private static void ThemeScroll(object? sender, EventArgs args)
     {
         if (sender is TextBoxBase box && box.IsHandleCreated)
-            SetWindowTheme(box.Handle, box.BackColor == DarkEditor && !SystemInformation.HighContrast ? "DarkMode_Explorer" : null, null);
+            SetWindowTheme(box.Handle, box.BackColor.GetBrightness() < 0.45f && !SystemInformation.HighContrast ? "DarkMode_Explorer" : null, null);
     }
 
-    public static void ApplyPalette(Control control, bool dark)
+    internal readonly record struct Palette(Color Surface, Color Editor, Color Text, Color Tab, Color Selected, Color Highlight);
+    internal static Palette Colors(string scheme) => scheme switch
+    {
+        "Monokai" => new(Color.FromArgb(30,31,28), Color.FromArgb(39,40,34), Color.FromArgb(248,248,242),
+            Color.FromArgb(47,48,42), Color.FromArgb(73,72,62), Color.FromArgb(166,226,46)),
+        "Dracula" => new(Color.FromArgb(33,34,44), Color.FromArgb(40,42,54), Color.FromArgb(248,248,242),
+            Color.FromArgb(48,50,65), Color.FromArgb(68,71,90), Color.FromArgb(189,147,249)),
+        "Nord" => new(Color.FromArgb(36,41,51), Color.FromArgb(46,52,64), Color.FromArgb(236,239,244),
+            Color.FromArgb(59,66,82), Color.FromArgb(76,86,106), Color.FromArgb(136,192,208)),
+        _ => new(DarkSurface, DarkEditor, DarkText, Color.FromArgb(32,32,37), Color.FromArgb(70,63,99), Color.FromArgb(190,171,255))
+    };
+
+    public static void ApplyPalette(Control control, bool dark) =>
+        ApplyPalette(control, dark, Colors((control.FindForm() as PreviewForm)?.Options.Scheme ?? "標準"));
+
+    private static void ApplyPalette(Control control, bool dark, Palette palette)
     {
         bool contrast = SystemInformation.HighContrast;
         dark &= !contrast;
-        control.ForeColor = contrast ? SystemColors.ControlText : dark ? DarkText : Ink;
+        control.ForeColor = contrast ? SystemColors.ControlText : dark ? palette.Text : Ink;
         control.BackColor = control switch
         {
-            TextBoxBase => dark ? DarkEditor : SystemColors.Window,
-            PictureBox => dark ? DarkEditor : SystemColors.Control,
-            _ => contrast ? SystemColors.Control : dark ? DarkSurface : LightSurface
+            TextBoxBase => dark ? palette.Editor : SystemColors.Window,
+            PictureBox => dark ? palette.Editor : SystemColors.Control,
+            _ => contrast ? SystemColors.Control : dark ? palette.Surface : LightSurface
         };
 
         if (control is TextBoxBase { Multiline: true } && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763))
@@ -76,7 +91,7 @@ internal static class WindowAppearance
         }
         if (control is EditorTabs tabs)
         {
-            tabs.StripColor = contrast ? SystemColors.Control : dark ? DarkSurface : LightSurface;
+            tabs.StripColor = contrast ? SystemColors.Control : dark ? palette.Surface : LightSurface;
             tabs.Invalidate();
         }
         if (control is MenuStrip menu)
@@ -94,8 +109,8 @@ internal static class WindowAppearance
                 dark ? Color.FromArgb(64, 73, 91) : Color.FromArgb(194, 211, 246);
             if (!contrast && icon.AccessibleName is "AI編集" or "AIで文字抽出")
             {
-                icon.BackColor = dark ? Color.FromArgb(190, 171, 255) : Accent;
-                icon.ForeColor = dark ? DarkEditor : Color.White;
+                icon.BackColor = dark ? palette.Highlight : Accent;
+                icon.ForeColor = dark ? palette.Editor : Color.White;
                 icon.FlatAppearance.MouseOverBackColor = dark ? Color.FromArgb(208, 191, 255) : Color.FromArgb(28, 71, 178);
                 icon.FlatAppearance.MouseDownBackColor = dark ? Color.FromArgb(167, 147, 241) : Color.FromArgb(19, 51, 145);
             }
@@ -114,7 +129,7 @@ internal static class WindowAppearance
         }
 
         foreach (Control child in control.Controls)
-            ApplyPalette(child, dark);
+            ApplyPalette(child, dark, palette);
     }
 
     private sealed class DarkMenuRenderer : ToolStripProfessionalRenderer

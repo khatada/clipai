@@ -122,7 +122,7 @@ internal sealed partial class ImageItemView : UserControl
             try { endpoint = settings.UseClaudeCode ? null : settings.ResolveUrl(); }
             catch (InvalidOperationException ex)
             {
-                status.Text = ex.Message;
+                status.Text = AiTrace.Failure("画像OCR", ex);
                 return;
             }
 
@@ -175,13 +175,9 @@ internal sealed partial class ImageItemView : UserControl
             {
                 message = "文字抽出を中止しました";
             }
-            catch (HttpRequestException)
+            catch (Exception ex)
             {
-                message = "設定済みのLLM APIに接続できませんでした。";
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or ExternalException or JsonException or OperationCanceledException or ArgumentException or OutOfMemoryException)
-            {
-                message = ex is OperationCanceledException ? "文字抽出がタイムアウトしました" : ex.Message;
+                message = AiTrace.Failure("画像OCR", ex);
             }
 
             usage.Stop();

@@ -97,6 +97,7 @@ internal sealed partial class PreviewForm : Form
         };
         Disposed += (_, _) =>
         {
+            AiTrace.Reset();
             saveTimer.Dispose();
             // Dispose can be called without closing the form first.
             savingWorkspace?.GetAwaiter().GetResult();
@@ -112,6 +113,7 @@ internal sealed partial class PreviewForm : Form
         if (tabs.SelectedTab?.Controls.OfType<ImageItemView>().FirstOrDefault() is { } picture &&
             picture.ImageKey(keyData))
             return true;
+        if (keyData == (Keys.Control | Keys.S)) { SaveTabAs(); return true; }
         if (keyData == (Keys.Control | Keys.W) && tabs.SelectedIndex >= 0)
         {
             CloseTab(tabs.SelectedIndex);
@@ -264,16 +266,17 @@ internal sealed partial class PreviewForm : Form
 
         var selected = e.Index == tabs.SelectedIndex;
         var highContrast = SystemInformation.HighContrast;
+        var palette = WindowAppearance.Colors(appearance.Scheme);
         var surface = highContrast ? SystemColors.Control : DarkMode
-            ? Color.FromArgb(32, 32, 37) : Color.FromArgb(234, 238, 245);
-        using var background = new SolidBrush(selected && !highContrast ? (DarkMode ? Color.FromArgb(70, 63, 99) : Color.FromArgb(222, 234, 255)) : surface);
+            ? palette.Tab : Color.FromArgb(234, 238, 245);
+        using var background = new SolidBrush(selected && !highContrast ? (DarkMode ? palette.Selected : Color.FromArgb(222, 234, 255)) : surface);
         var face = e.Bounds;
         face.Inflate(-1, 0);
         e.Graphics.FillRectangle(background, face);
         if (selected)
         {
             using var accent = new SolidBrush(highContrast ? SystemColors.Highlight :
-                DarkMode ? Color.FromArgb(192, 172, 255) : Color.FromArgb(58, 92, 192));
+                DarkMode ? palette.Highlight : Color.FromArgb(58, 92, 192));
             e.Graphics.FillRectangle(accent, face.X, face.Bottom - 2, face.Width, 2);
         }
 

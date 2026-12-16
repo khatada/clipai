@@ -39,6 +39,9 @@ internal sealed partial class TextItemView
                 return;
             }
             if (origin.IsDisposed) return;
+            if (difference is not null) ShowDiff();
+            CloseRevisions();
+            CloseSide();
             side = new PictureBox { Image = origin.Image, Dock = DockStyle.Right, Width = canvas.Width / 2,
                 SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "OCR元画像" };
             canvas.Controls.Add(side);

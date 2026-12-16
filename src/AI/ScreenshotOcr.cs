@@ -58,9 +58,7 @@ internal static class ScreenshotOcr
         });
 
         RequestUsage.Current.Value?.Call(model);
-        using var response = await (client ?? Client).SendAsync(request, token);
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException($"LLM API が HTTP {(int)response.StatusCode} を返しました。画像入力対応モデルを確認してください。");
+        using var response = await AiTrace.SendAsync(client ?? Client, request, key, true, token).ConfigureAwait(false);
 
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
         var root = json.RootElement;

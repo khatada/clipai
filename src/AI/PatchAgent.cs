@@ -69,9 +69,7 @@ internal static class PatchAgent
                 body["store"] = false;
             }
             RequestUsage.Current.Value?.Call(model);
-            using var response = await (client ?? Client).SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-                throw new InvalidOperationException($"LLM API が HTTP {(int)response.StatusCode} を返しました。");
+            using var response = await AiTrace.SendAsync(client ?? Client, request, key, false, cancellationToken).ConfigureAwait(false);
 
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
             var root = json.RootElement;

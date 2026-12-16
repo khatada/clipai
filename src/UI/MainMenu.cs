@@ -60,6 +60,7 @@ internal sealed partial class PreviewForm
         Group("ファイル(&F)", m =>
         {
             m.Add("新規タブ", NewDraft, "Ctrl+N");
+            m.Add("名前を付けて保存…", SaveTabAs, "Ctrl+S", Editor() is not null || Picture() is not null);
             m.Add("一時タブ", () => WorkspaceKey(Keys.Control | Keys.Shift | Keys.N), "Ctrl+Shift+N");
             m.Divide();
             m.Add("クリップボードから取り込み", AddClipboardItem, "Ctrl+Shift+V");
@@ -86,7 +87,7 @@ internal sealed partial class PreviewForm
         });
         Group("表示(&V)", m =>
         {
-            if (Editor() is { CanEditBody: true } editor) m.Add("Markdownプレビュー", editor.ShowMarkdown);
+            if (Editor() is { } editor) m.Add("Markdownプレビュー", editor.ShowMarkdown);
             m.Add("集中表示", ToggleCompact, "F11");
             m.Add("クイック操作切替", ToggleQuick, "Ctrl+Shift+Q");
             m.Add("本文の表示設定…", ShowSettings);
@@ -96,6 +97,9 @@ internal sealed partial class PreviewForm
         {
             Editor()?.AiMenu(m);
             Picture()?.OcrMenu(m);
+            m.Divide();
+            m.Add("直近のエラー…", () => AiTrace.ShowError(this));
+            m.Add("AI通信ログ…", () => AiTrace.ShowLog(this));
         });
         Group("差分・履歴(&D)", m => Editor()?.HistoryMenu(m));
         Group("画像(&I)", m => Picture()?.ImageMenu(m));

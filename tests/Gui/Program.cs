@@ -36,6 +36,8 @@ internal static class Program
             return;
         }
 
+        CheckTrace();
+        CheckExport();
         CheckClaudeCode();
         CheckGemini(false);
         CheckGemini(true);
@@ -115,10 +117,12 @@ internal static class Program
         EditSettings(window, dialog =>
         {
             Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = true;
+            Find<ComboBox>(dialog, box => box.AccessibleName == "カラースキーム").SelectedItem = "Monokai";
             var transparency = Find<CheckBox>(dialog, box => box.Text == "背景透過");
             if (transparency.Enabled)
                 transparency.Checked = true;
         }, accept: true);
+        Equal(Color.FromArgb(39, 40, 34), editor.BackColor, "Monokai body");
         Equal(TabDrawMode.OwnerDrawFixed, tabs.DrawMode, "Dark tab headers");
         Equal(true, editor.BackColor.GetBrightness() < lightBackground.GetBrightness(), "Dark editor background");
         CheckIcons();
@@ -334,56 +338,101 @@ internal static class Program
 
     private static void CheckMarkdownPreview(PreviewForm window, TabPage tab)
     {
-        Exception? failure = null;
-        var verified = false;
-        window.BeginInvoke((Action)(() =>
+        Click(tab, "Markdownプレビュー");
+        var editor = Find<TextBox>(tab, box => box.AccessibleName == "本文");
+        var formatted = Find<RichTextBox>(tab);
+        Equal(true, editor.Visible && !editor.ReadOnly && formatted.PointToScreen(Point.Empty).X >=
+            editor.PointToScreen(new Point(editor.Width, 0)).X, "Preview to right of editable source");
+        Equal(BorderStyle.None, formatted.BorderStyle, "No white border around preview");
+        Equal(true, formatted.ReadOnly, "Markdown preview is read-only");
+        Equal(false, formatted.DetectUrls, "Preview cannot activate links");
+        var heading = formatted.Text.IndexOf("見出し", StringComparison.Ordinal);
+        var bold = formatted.Text.IndexOf("太字", StringComparison.Ordinal);
+        Equal(0, heading, "Heading markup is formatted");
+        Equal(true, bold >= 0 &&
+            formatted.Text.Contains("• 項目", StringComparison.Ordinal) &&
+            formatted.Text.Contains("形式  │  Markdown", StringComparison.Ordinal) &&
+            formatted.Text.Contains("コード", StringComparison.Ordinal) &&
+            formatted.Text.Contains("参考", StringComparison.Ordinal) &&
+            !formatted.Text.Contains("https://example.com", StringComparison.Ordinal),
+            "Preview renders supported Markdown content");
+        formatted.Select(heading, 1);
+        Equal(true, formatted.SelectionFont?.Bold == true &&
+            formatted.SelectionFont.Size > formatted.Font.Size, "Heading font is larger and bold");
+        formatted.Select(bold, 1);
+        Equal(true, formatted.SelectionFont?.Bold == true, "Strong emphasis is rendered");
+        Equal(true, Find<TextItemView>(tab).HandleShortcut(Keys.Escape), "Esc closes Markdown");
+        Equal(true, formatted.IsDisposed && editor.Visible, "Release preview");
+    }
+
+    private static void CheckExport()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
         {
-            var dialog = Application.OpenForms.OfType<MarkdownPreview>().SingleOrDefault();
+            var ini = Path.Combine(dir.FullName, "settings.ini");
+            new AppSettings(DarkMode: true) { Scheme = "Monokai" }.Save(ini);
+            Equal("Monokai", AppSettings.Load(ini)!.Scheme, "Restore palette from INI");
+            var path = Path.Combine(dir.FullName, "draft.md");
+            File.WriteAllText(path, "previous");
+            PreviewForm.ExportFile(path, "# 日本語\r\n😀", null);
+            Equal("# 日本語\r\n😀", File.ReadAllText(path), "Save Markdown without formatting marks added");
             try
             {
-                if (dialog is null)
-                    throw new InvalidOperationException("The Markdown preview window did not open.");
+                PreviewForm.ExportFile(path, "\ud800", null);
+                throw new Exception("Invalid UTF-16 should not overwrite an existing file");
+            }
+            catch (System.Text.EncoderFallbackException) { }
+            Equal("# 日本語\r\n😀", File.ReadAllText(path), "Failed export preserves previous file");
+            using var image = new Bitmap(17, 13);
+            image.SetPixel(3, 4, Color.DarkOrange);
+            path = Path.Combine(dir.FullName, "image.png");
+            PreviewForm.ExportFile(path, null, image);
+            using var check = new Bitmap(path);
+            Equal(image.Size, check.Size, "Save original resolution");
+            Equal(Color.DarkOrange.ToArgb(), check.GetPixel(3, 4).ToArgb(), "Save pixels");
+        }
+        finally { dir.Delete(true); }
+    }
 
-                var formatted = Find<RichTextBox>(dialog);
-                Equal(true, formatted.ReadOnly, "Markdown preview is read-only");
-                Equal(false, formatted.DetectUrls, "Preview cannot activate links");
-                var heading = formatted.Text.IndexOf("見出し", StringComparison.Ordinal);
-                var bold = formatted.Text.IndexOf("太字", StringComparison.Ordinal);
-                Equal(0, heading, "Heading markup is formatted");
-                Equal(true, bold >= 0 &&
-                    formatted.Text.Contains("• 項目", StringComparison.Ordinal) &&
-                    formatted.Text.Contains("形式  │  Markdown", StringComparison.Ordinal) &&
-                    formatted.Text.Contains("コード", StringComparison.Ordinal) &&
-                    formatted.Text.Contains("参考", StringComparison.Ordinal) &&
-                    !formatted.Text.Contains("https://example.com", StringComparison.Ordinal),
-                    "Preview renders supported Markdown content");
-                formatted.Select(heading, 1);
-                Equal(true, formatted.SelectionFont?.Bold == true &&
-                    formatted.SelectionFont.Size > formatted.Font.Size, "Heading font is larger and bold");
-                formatted.Select(bold, 1);
-                Equal(true, formatted.SelectionFont?.Bold == true, "Strong emphasis is rendered");
-                verified = true;
-            }
-            catch (Exception ex)
+    private sealed class DeniedHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized)
+                { Content = new StringContent("denied fixture-secret") });
+    }
+
+    private static void CheckTrace()
+    {
+        using var client = new HttpClient(new DeniedHandler());
+        var settings = new LlmSettings(LlmProvider.Gemini, ApiKey: "fixture-secret");
+        void Denied(bool image)
+        {
+            try
             {
-                failure = ex;
+                if (image) ScreenshotOcr.ReadAsync([1,2,3], settings, default, client).GetAwaiter().GetResult();
+                else PatchAgent.EditAsync("source", "test", settings, default, client).GetAwaiter().GetResult();
+                throw new Exception("Expected HTTP error");
             }
-            finally
-            {
-                dialog?.Close();
-            }
-        }));
-        Click(tab, "Markdownプレビュー");
-        if (failure is not null)
-            throw new InvalidOperationException("Markdown preview check failed.", failure);
-        Equal(true, verified, "Markdown preview was inspected");
+            catch (InvalidOperationException ex) when (ex.Message.Contains("401") && ex.Message.Contains("認証")) { }
+        }
+        Denied(false);
+        Equal("", AiTrace.Snapshot, "Recording off by default");
+        AiTrace.Reset(true);
+        Denied(false);
+        Denied(true);
+        var log = AiTrace.Snapshot;
+        Equal(true, log.Contains("source") && log.Contains("denied") && log.Contains("401"), "Raw request and error response");
+        Equal(false, log.Contains("fixture-secret") || log.Contains("AQID"), "No key or image payload");
+        AiTrace.Reset();
+        Equal("", AiTrace.Snapshot, "Stop clears memory");
     }
 
     private static void CheckConfiguredOcr(PreviewForm window, TabControl tabs, ImageOcrResponseHandler requests)
     {
         EditSettings(window, dialog =>
         {
-            Find<ComboBox>(dialog, box => box.AccessibleName != "コピーの既定動作").SelectedIndex = (int)LlmProvider.OpenRouter;
+            Find<ComboBox>(dialog, box => box.Items.Contains("OpenRouter")).SelectedIndex = (int)LlmProvider.OpenRouter;
             Find<TextBox>(dialog, box => box.AccessibleName == "API URL").Text = "https://example.invalid/api/v1/responses";
             Find<TextBox>(dialog, box => box.AccessibleName == "モデル").Text = "test/vision";
             Find<TextBox>(dialog, box => box.AccessibleName == "APIキー").Text = "ocr-test-key";
@@ -1542,7 +1591,7 @@ internal static class Program
             EditSettings(window, dialog =>
             {
                 Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = true;
-                Find<ComboBox>(dialog, box => box.AccessibleName != "コピーの既定動作").SelectedIndex = (int)LlmProvider.OpenRouter;
+                Find<ComboBox>(dialog, box => box.Items.Contains("OpenRouter")).SelectedIndex = (int)LlmProvider.OpenRouter;
                 Find<TextBox>(dialog, box => box.AccessibleName == "API URL").Text = "https://example.invalid/api/v1/responses";
                 Find<TextBox>(dialog, box => box.AccessibleName == "モデル").Text = "test/model";
                 Find<TextBox>(dialog, box => box.AccessibleName == "APIキー").Text = "gui-check-secret";
@@ -1644,7 +1693,7 @@ internal static class Program
         editor.Select(0, 2);
         Click(tab, "差分を表示");
         var diff = Find<RichTextBox>(tab);
-        Equal(true, diff.Visible && diff.ReadOnly && !editor.Visible, "Inline read-only comparison");
+        Equal(true, diff.Visible && diff.ReadOnly && editor.Visible && editor.ReadOnly && diff.PointToScreen(Point.Empty).X >= editor.PointToScreen(new Point(editor.Width, 0)).X, "Read-only comparison beside body");
         Equal(false, FindAction(window, "AI編集").Enabled, "No AI edits in comparison");
         var removed = diff.Text.IndexOf("- 元の文章", StringComparison.Ordinal);
         var added = diff.Text.IndexOf("+ 手入力2", StringComparison.Ordinal);

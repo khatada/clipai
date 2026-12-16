@@ -66,7 +66,9 @@ internal static class ClaudeCode
                     catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException) { }
                 });
                 var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, ct);
-                var output = ReadResultAsync(process.StandardOutput, ct);
+                var ticket = AiTrace.Ticket;
+                AiTrace.Record(ticket, "Claude → stdin", png is null ? line : "画像要求（本文非記録）");
+                var output = ReadResultAsync(process.StandardOutput, ticket, ct);
                 await process.StandardInput.WriteLineAsync(line.AsMemory(), ct).ConfigureAwait(false);
                 process.StandardInput.Close();
                 await process.WaitForExitAsync(ct).ConfigureAwait(false);
@@ -93,7 +95,7 @@ internal static class ClaudeCode
         }, token);
     }
 
-    private static async Task<string?> ReadResultAsync(StreamReader reader, CancellationToken token)
+    private static async Task<string?> ReadResultAsync(StreamReader reader, int ticket, CancellationToken token)
     {
         string? result = null;
         while (await reader.ReadLineAsync(token).ConfigureAwait(false) is { } line)
@@ -105,6 +107,7 @@ internal static class ClaudeCode
                 var root = record.RootElement;
                 if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("type", out var kind) ||
                     kind.ValueKind != JsonValueKind.String || !kind.ValueEquals("result")) continue;
+                AiTrace.Record(ticket, "Claude ← result", line);
                 result = root.TryGetProperty("subtype", out var status) && status.ValueKind == JsonValueKind.String && status.ValueEquals("success") &&
                     root.TryGetProperty("is_error", out var error) && error.ValueKind == JsonValueKind.False &&
                     root.TryGetProperty("result", out var value) && value.ValueKind == JsonValueKind.String
