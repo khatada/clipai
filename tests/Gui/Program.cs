@@ -485,7 +485,7 @@ internal static class Program
             Equal(count, tabs.TabCount, "Cancel keeps a dirty tab open");
             window.FileDecision = _ => DialogResult.No;
             window.WorkspaceKey(Keys.Control | Keys.W);
-            Equal(count - 1, tabs.TabCount, "Discard closes a dirty tab");
+            Equal(null, window.CurrentFilePath, "Discard closes the dirty file tab and leaves a blank draft");
             Console.WriteLine("PASS: open, overwrite, Save As, encoding, conflict, history and safe close");
         }
         finally { dir.Delete(true); }
