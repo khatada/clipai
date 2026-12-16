@@ -31,6 +31,13 @@ jobs:
       - name: Run Windows GUI checks
         timeout-minutes: 3
         run: dotnet run --project tests/Gui/ClipAi.GuiChecks.csproj --configuration Release --no-build
+      - name: Capture current diff screen
+        run: dotnet run --project tests/Gui/ClipAi.GuiChecks.csproj --configuration Release --no-build -- --capture-diff "$env:RUNNER_TEMP\\ClipAI-diff.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClipAI-diff-screenshot
+          path: ${{ runner.temp }}\\ClipAI-diff.png
+          if-no-files-found: error
 
   build:
     needs: checks
