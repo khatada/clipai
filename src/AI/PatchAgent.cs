@@ -13,6 +13,9 @@ internal static class PatchAgent
     public static async Task<string> EditAsync(string original, string instruction, LlmSettings settings,
         CancellationToken cancellationToken, HttpClient? client = null, bool question = false)
     {
+        if (settings.UseClaudeCode)
+            return await ClaudeCode.EditAsync(original, instruction, question, cancellationToken).ConfigureAwait(false);
+
         var url = settings.ResolveUrl();
         var key = settings.ResolveApiKey(url);
         if (string.IsNullOrWhiteSpace(key) && settings.Provider != LlmProvider.Compatible)

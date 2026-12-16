@@ -9,6 +9,11 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "-p")
+        {
+            ClaudeFixture(args);
+            return;
+        }
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -31,6 +36,7 @@ internal static class Program
             return;
         }
 
+        CheckClaudeCode();
         Clipboard.SetText("元の文章");
         var requests = new List<string>();
         var delayedText = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -721,6 +727,92 @@ internal static class Program
         }
         finally { Directory.Delete(dir, true); }
         Console.WriteLine("PASS: direct editing, scoped clipboard, change navigation, duplication, files and lazy restore");
+    }
+
+    private static void ClaudeFixture(string[] args)
+    {
+        Console.InputEncoding = Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+        var tools = Array.IndexOf(args, "--tools");
+        if (tools < 0 || args[tools + 1] != "" || !args.Contains("--safe-mode") ||
+            !args.Contains("--strict-mcp-config") || !args.Contains("--no-session-persistence") ||
+            args.Any(a => a.Contains("機密") || a.Contains("fake-key")))
+        {
+            Environment.ExitCode = 2;
+            return;
+        }
+        using var doc = JsonDocument.Parse(Console.ReadLine()!);
+        var parts = doc.RootElement.GetProperty("message").GetProperty("content");
+        string answer;
+        if (parts[0].GetProperty("type").GetString() == "image")
+        {
+            var source = parts[0].GetProperty("source");
+            answer = source.GetProperty("media_type").GetString() == "image/png" &&
+                source.GetProperty("data").GetBytesFromBase64().SequenceEqual(new byte[] { 1, 2, 3 }) ? "画像の文字" : "invalid";
+        }
+        else
+        {
+            using var payload = JsonDocument.Parse(parts[0].GetProperty("text").GetString()!);
+            var instruction = payload.RootElement.GetProperty("instruction").GetString();
+            if (instruction == "wait") Thread.Sleep(12000);
+            if (instruction == "fail") Environment.ExitCode = 1;
+            answer = instruction switch
+            {
+                "question" => "回答",
+                "bad" => "invalid",
+                _ => "@@\n-機密\n+修正済み"
+            };
+        }
+        Console.WriteLine("{\"type\":\"system\"}");
+        Console.WriteLine(JsonSerializer.Serialize(new { type = "result", subtype = "success", is_error = false, result = answer }));
+    }
+
+    private static void CheckClaudeCode()
+    {
+        var directory = Directory.CreateTempSubdirectory("ClipAI CLI ");
+        var path = Environment.GetEnvironmentVariable("PATH");
+        try
+        {
+            var binary = Path.ChangeExtension(typeof(Program).Assembly.Location, ".exe");
+            foreach (var file in Directory.EnumerateFiles(AppContext.BaseDirectory))
+                File.Copy(file, Path.Combine(directory.FullName, Path.GetFileName(file)));
+            var fake = Path.Combine(directory.FullName, "claude.exe");
+            File.Copy(binary, fake);
+            Environment.SetEnvironmentVariable("PATH", directory.FullName);
+            Equal(fake, ClaudeCode.FindExecutable(), "Only use our isolated CLI fixture");
+            var api = new LlmSettings(LlmProvider.OpenRouter, "https://example.invalid/v1/responses", "fake-model", "fake-key");
+            using var dialog = new SettingsDialog(new AppSettings { Llm = api }, () => "");
+            dialog.Show();
+            Find<ComboBox>(dialog, box => box.Items.Contains("Claude Code（CLI）")).SelectedItem = "Claude Code（CLI）";
+            Equal(false, Find<TextBox>(dialog, box => box.AccessibleName == "APIキー").Enabled, "CLI uses its own auth");
+            dialog.AcceptButton!.PerformClick();
+            var ini = Path.Combine(directory.FullName, "settings.ini");
+            dialog.SelectedSettings.Save(ini);
+            var cli = AppSettings.Load(ini)!.Llm;
+            Equal(api with { UseClaudeCode = true }, cli, "CLI mode persists and retains HTTP configuration");
+            string Run(string command, CancellationToken token = default) =>
+                PatchAgent.EditAsync("機密", command, cli, token, question: command == "question").GetAwaiter().GetResult();
+            Equal("修正済み", Run("校正 & | 機密"), "CLI patch on Japanese stdin");
+            Equal("回答", Run("question"), "CLI question");
+            Equal("画像の文字", ScreenshotOcr.ReadAsync([1, 2, 3], cli, default).GetAwaiter().GetResult(), "CLI image");
+            foreach (var command in new[] { "bad", "fail" })
+            {
+                bool rejected = false;
+                try { Run(command); }
+                catch (InvalidOperationException) { rejected = true; }
+                Equal(true, rejected, "Reject invalid patch and nonzero exit");
+            }
+            using var cancel = new CancellationTokenSource(700);
+            bool canceled = false;
+            try { Run("wait", cancel.Token); }
+            catch (OperationCanceledException) { canceled = true; }
+            Equal(true, canceled, "Cancel CLI request");
+            Console.WriteLine("PASS: Claude Code fixture, INI, UTF-8 patch, question, image, errors and cancellation");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", path);
+            directory.Delete(true);
+        }
     }
 
     private static void CheckWorkspaceCommands()

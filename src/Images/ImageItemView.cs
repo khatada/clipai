@@ -118,8 +118,8 @@ internal sealed partial class ImageItemView : UserControl
                 return;
             }
             var settings = getSettings();
-            Uri endpoint;
-            try { endpoint = settings.ResolveUrl(); }
+            Uri? endpoint;
+            try { endpoint = settings.UseClaudeCode ? null : settings.ResolveUrl(); }
             catch (InvalidOperationException ex)
             {
                 status.Text = ex.Message;
