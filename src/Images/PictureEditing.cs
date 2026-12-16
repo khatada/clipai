@@ -152,6 +152,7 @@ internal sealed partial class PreviewForm
 {
     internal void PictureChanged(ImageItemView view, Image old)
     {
+        MarkImageDirty(view);
         HideThumbnail();
         foreach (var pair in sources.Where(p => View(p.Value) == view))
             if (View(pair.Key) is TextItemView text) text.RefreshSide(view.Image);
