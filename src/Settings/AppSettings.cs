@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-internal enum LlmProvider { OpenAI, OpenRouter, Compatible, Gemini }
+internal enum LlmProvider { OpenAI, OpenRouter, Compatible, Gemini, CustomGemini }
 
 internal sealed record LlmSettings(
     LlmProvider Provider = LlmProvider.OpenAI, string Url = "", string Model = "", string ApiKey = "")
@@ -34,6 +34,14 @@ internal sealed record LlmSettings(
     public Uri ResolveUrl()
     {
         if (Provider == LlmProvider.Gemini) return new Uri(GeminiUrl);
+        if (Provider == LlmProvider.CustomGemini)
+        {
+            if (!Uri.TryCreate(Url, UriKind.Absolute, out var custom) || custom.Scheme != Uri.UriSchemeHttps ||
+                custom.Host.Length == 0 || custom.UserInfo.Length != 0 || custom.Fragment.Length != 0 ||
+                (custom.Query.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(custom.Query, @"^\?api-version=[a-zA-Z0-9.-]+$")))
+                throw new InvalidOperationException("独自GeminiのHTTPS完全URLを入力してください。認証情報は含めず、クエリは api-version のみ使えます。");
+            return custom;
+        }
         if (!Uri.TryCreate(Url.Length == 0 ? DefaultUrl : Url, UriKind.Absolute, out var uri) ||
             uri.Host.Length == 0 || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 ||
             (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)))
@@ -45,6 +53,8 @@ internal sealed record LlmSettings(
     {
         if (Provider == LlmProvider.Gemini)
             return url == new Uri(GeminiUrl) ? (ApiKey.Length > 0 ? ApiKey : Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? "") : "";
+        if (Provider == LlmProvider.CustomGemini)
+            return url == ResolveUrl() ? ApiKey : "";
         if (ApiKey.Length > 0)
             return ApiKey;
 

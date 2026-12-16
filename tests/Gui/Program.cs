@@ -37,7 +37,8 @@ internal static class Program
         }
 
         CheckClaudeCode();
-        CheckGemini();
+        CheckGemini(false);
+        CheckGemini(true);
         Clipboard.SetText("元の文章");
         var requests = new List<string>();
         var delayedText = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -767,11 +768,26 @@ internal static class Program
         Console.WriteLine(JsonSerializer.Serialize(new { type = "result", subtype = "success", is_error = false, result = answer }));
     }
 
-    private static void CheckGemini()
+    private const string CustomUrl = "https://example.invalid/deploy/flash:generateContent?api-version=1";
+
+    private static void CheckGemini(bool custom)
     {
         using var dialog = new SettingsDialog(new AppSettings { Llm = new LlmSettings(ApiKey: "other") }, () => "");
         dialog.Show();
-        Find<ComboBox>(dialog, box => box.Items.Contains("Gemini 3.8 Flash")).SelectedItem = "Gemini 3.8 Flash";
+        var name = custom ? "Gemini（独自・api-key）" : "Gemini 3.8 Flash";
+        Find<ComboBox>(dialog, box => box.Items.Contains(name)).SelectedItem = name;
+        if (custom)
+        {
+            Find<TextBox>(dialog, box => box.AccessibleName == "API URL").Text = CustomUrl;
+            var blank = new LlmSettings(LlmProvider.CustomGemini, CustomUrl);
+            Equal("", blank.ResolveApiKey(blank.ResolveUrl()), "No inherited credentials");
+            try
+            {
+                (blank with { Url = "https://example.invalid/api?key=secret" }).ResolveUrl();
+                throw new Exception("Credential query accepted");
+            }
+            catch (InvalidOperationException) { }
+        }
         Find<TextBox>(dialog, box => box.AccessibleName == "APIキー").Text = "fixture";
         dialog.AcceptButton!.PerformClick();
         var folder = Directory.CreateTempSubdirectory();
@@ -780,9 +796,9 @@ internal static class Program
             var ini = Path.Combine(folder.FullName, "settings.ini");
             dialog.SelectedSettings.Save(ini);
             var settings = AppSettings.Load(ini)!.Llm;
-            Equal(new LlmSettings(LlmProvider.Gemini, ApiKey: "fixture"), settings, "Gemini settings");
+            Equal(new LlmSettings(custom ? LlmProvider.CustomGemini : LlmProvider.Gemini, custom ? CustomUrl : "", ApiKey: "fixture"), settings, "Gemini settings");
             Equal("", settings.ResolveApiKey(new Uri("https://example.invalid/")), "Do not forward Gemini key");
-            using var client = new HttpClient(new GeminiHandler());
+            using var client = new HttpClient(new GeminiHandler(custom));
             string Run(bool question = false) => PatchAgent.EditAsync("原文", "校正", settings, default, client, question).GetAwaiter().GetResult();
             Equal("修正", Run(), "Gemini patch");
             Equal("回答", Run(true), "Gemini question");
@@ -794,14 +810,15 @@ internal static class Program
         finally { folder.Delete(true); }
     }
 
-    private sealed class GeminiHandler : HttpMessageHandler
+    private sealed class GeminiHandler(bool custom) : HttpMessageHandler
     {
         private int calls;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            Equal("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+            Equal(custom ? CustomUrl : "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
                 request.RequestUri!.AbsoluteUri, "Gemini endpoint");
-            Equal("fixture", request.Headers.GetValues("x-goog-api-key").Single(), "Google key");
+            Equal("fixture", request.Headers.GetValues(custom ? "api-key" : "x-goog-api-key").Single(), "Provider key");
+            Equal(1, request.Headers.Count(), "No other request headers, credentials or cookies");
             using var data = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token).ConfigureAwait(false));
             var parts = data.RootElement.GetProperty("contents")[0].GetProperty("parts");
             calls++;

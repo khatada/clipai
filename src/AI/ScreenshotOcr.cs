@@ -24,14 +24,14 @@ internal static class ScreenshotOcr
         var endpoint = settings.ResolveUrl();
         var key = settings.ResolveApiKey(endpoint);
         var model = settings.Model.Length == 0 ? settings.DefaultModel : settings.Model;
-        if (string.IsNullOrWhiteSpace(model))
+        if (settings.Provider != LlmProvider.CustomGemini && string.IsNullOrWhiteSpace(model))
             throw new InvalidOperationException("設定画面で画像入力に対応するモデル名を入力してください。");
         if (string.IsNullOrWhiteSpace(key) && settings.Provider != LlmProvider.Compatible)
             throw new InvalidOperationException("設定画面でLLMプロバイダのAPIキーを入力してください。");
 
-        if (settings.Provider == LlmProvider.Gemini)
+        if (settings.Provider is LlmProvider.Gemini or LlmProvider.CustomGemini)
         {
-            var answer = await Gemini.SendAsync(client ?? Client, endpoint, key, prompt + " If blank, return exactly NO_TEXT.",
+            var answer = await Gemini.SendAsync(client, settings.Provider, endpoint, key, prompt + " If blank, return exactly NO_TEXT.",
                 "Transcribe this image.", png, token).ConfigureAwait(false);
             return answer.Trim() == "NO_TEXT" ? "" : answer;
         }

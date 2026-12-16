@@ -4,7 +4,12 @@ using System.Text.Json;
 
 internal static class Gemini
 {
-    internal static async Task<string> SendAsync(HttpClient client, Uri endpoint, string key, string system,
+    private static readonly HttpClient Client = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false
+    }) { Timeout = TimeSpan.FromSeconds(60) };
+
+    internal static async Task<string> SendAsync(HttpClient? client, LlmProvider provider, Uri endpoint, string key, string system,
         string input, byte[]? png, CancellationToken token)
     {
         var parts = new List<object> { new { text = input } };
@@ -12,14 +17,15 @@ internal static class Gemini
             parts.Add(new { inlineData = new { mimeType = "image/png", data = png } });
 
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
-        request.Headers.Add("x-goog-api-key", key);
+        var custom = provider == LlmProvider.CustomGemini;
+        request.Headers.Add(custom ? "api-key" : "x-goog-api-key", key);
         request.Content = JsonContent.Create(new
         {
             systemInstruction = new { parts = new[] { new { text = system } } },
             contents = new[] { new { role = "user", parts } }
         });
-        RequestUsage.Current.Value?.Call("Gemini 3.8 Flash");
-        using var response = await client.SendAsync(request, token).ConfigureAwait(false);
+        RequestUsage.Current.Value?.Call(custom ? "Gemini（独自）" : "Gemini 3.8 Flash");
+        using var response = await (client ?? Client).SendAsync(request, token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Gemini API エラー（HTTP {(int)response.StatusCode}）。APIキーと利用上限を確認してください。");
 
