@@ -1,6 +1,6 @@
 internal sealed class IconButton : Button
 {
-    private static readonly Font IconFont = new("Segoe MDL2 Assets", 12f);
+    private static readonly Font IconFont = new("Segoe MDL2 Assets", 15f);
     private static readonly ToolTip Descriptions = new();
 
     public IconButton(string glyph, string description)
@@ -44,10 +44,11 @@ internal sealed class EditorTabs : TabControl
     public event Action<int>? CloseRequested;
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    internal bool DarkStrip { get; set; }
+    internal Color StripColor { get; set; } = SystemColors.Control;
 
     public EditorTabs()
     {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint, true);
         DrawMode = TabDrawMode.OwnerDrawFixed;
         SizeMode = TabSizeMode.Fixed;
         ItemSize = new Size(168, 30);
@@ -85,15 +86,26 @@ internal sealed class EditorTabs : TabControl
         }
 
         base.WndProc(ref m);
-        const int Paint = 0x000F;
-        if (m.Msg == Paint && DarkStrip && TabCount > 0 && !SystemInformation.HighContrast)
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(StripColor);
+        for (int i = 0; i < TabCount; i++)
         {
-            var last = GetTabRect(TabCount - 1);
-            if (last.Right + 2 >= ClientSize.Width) return;
-            using var graphics = CreateGraphics();
-            using var brush = new SolidBrush(WindowAppearance.DarkSurface);
-            graphics.FillRectangle(brush, last.Right + 2, 0, ClientSize.Width - last.Right - 2, DisplayRectangle.Top);
+            var bounds = GetTabRect(i);
+            if (bounds.Left >= ClientSize.Width) break;
+            if (!bounds.IntersectsWith(e.ClipRectangle)) continue;
+            var state = i == SelectedIndex && Focused ? DrawItemState.Focus : DrawItemState.None;
+            using var item = new DrawItemEventArgs(e.Graphics, Font, bounds, i, state);
+            OnDrawItem(item);
         }
+    }
+
+    protected override void OnSelectedIndexChanged(EventArgs e)
+    {
+        base.OnSelectedIndexChanged(e);
+        Invalidate();
     }
 
     protected override void OnMouseMove(MouseEventArgs e)

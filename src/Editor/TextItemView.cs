@@ -25,7 +25,7 @@ internal sealed partial class TextItemView : UserControl
     private readonly Button redo = new IconButton("\uE7A6", "やり直す") { Enabled = false };
     private readonly IconButton compare = new IconButton("\uE8AB", "差分を表示") { Enabled = false };
     private readonly IconButton copy = new IconButton("\uE8C8", "結果をコピー") { Enabled = false };
-    private readonly Button versions = new IconButton("\uE81C", "AI編集のバージョン") { Enabled = false };
+    private readonly IconButton versions = new IconButton("\uE81C", "AI編集のバージョン") { Enabled = false };
     private Panel? revisionPane;
     private AiVersion[]? aiVersions;
     private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 8, 0, 0) };
@@ -62,6 +62,8 @@ internal sealed partial class TextItemView : UserControl
         layout.RowStyles.Add(promptRow);
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
+        if (!SystemInformation.HighContrast)
+            result.BorderStyle = instruction.BorderStyle = BorderStyle.None;
         result.Dock = DockStyle.Fill;
         result.Font = WindowAppearance.BodyFont;
         instruction.Font = WindowAppearance.UiFont;
@@ -151,6 +153,7 @@ internal sealed partial class TextItemView : UserControl
         footer.Controls.AddRange([target, count, status]);
         layout.Controls.Add(footer, 0, 2);
         Controls.Add(layout);
+        versions.SetDescription("AI編集履歴 (Ctrl+Shift+H)");
         versions.Click += (_, _) => ShowVersions();
         UpdateResultActions();
 
@@ -437,7 +440,7 @@ internal sealed partial class TextItemView : UserControl
                 if (Processing || difference is not null) return;
                 RecordPendingManualEdit();
                 CloseRevisions();
-                if (result.Text == text) return;
+                if (result.Text == text) { result.Focus(); return; }
                 history.Record(new TextEditState(text, true));
                 RestoreResult();
                 UpdateResultActions();
@@ -481,6 +484,7 @@ internal sealed partial class TextItemView : UserControl
         canvas.Controls.Add(pane);
         pane.SendToBack();
         WindowAppearance.ApplyPalette(pane, Host is { DarkMode: true });
+        (active ?? pane.Controls.OfType<Button>().Last()).Focus();
     }
 
     internal void ShowMarkdown()
@@ -492,6 +496,30 @@ internal sealed partial class TextItemView : UserControl
 
     internal bool HandleShortcut(Keys keys)
     {
+        if (keys == (Keys.Control | Keys.Shift | Keys.H) && (revisionPane is not null || versions.Enabled))
+        {
+            ShowVersions();
+            return true;
+        }
+        if (revisionPane is { ContainsFocus: true } pane)
+        {
+            if (keys == Keys.Escape)
+            {
+                CloseRevisions();
+                result.Focus();
+                return true;
+            }
+            // Top docking places the last added revision at the top.
+            if (keys is Keys.Up or Keys.Down or Keys.Enter)
+            {
+                var rows = pane.Controls.OfType<Button>().Reverse().ToArray();
+                int index = Array.FindIndex(rows, row => row.Focused);
+                if (index < 0) return false;
+                if (keys == Keys.Enter) rows[index].PerformClick();
+                else rows[(index + (keys == Keys.Down ? 1 : -1) + rows.Length) % rows.Length].Focus();
+                return true;
+            }
+        }
         if (difference is null && !Processing && changes.Count > 0)
         {
             if (keys == Keys.F7 || keys == (Keys.Shift | Keys.F7))
