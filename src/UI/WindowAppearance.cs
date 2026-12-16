@@ -17,13 +17,16 @@ internal static class WindowAppearance
 
     public static bool SupportsBackdrop => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
 
+    internal const int FrameWidth = 4;
+
     public static bool ApplyBackdrop(Form window, bool enabled)
     {
         if (!SupportsBackdrop)
             return false;
 
+        enabled &= !SystemInformation.HighContrast;
         var backdrop = enabled ? AcrylicBackdrop : NoBackdrop;
-        var margins = enabled ? new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 } : default;
+        var margins = enabled ? new Margins { Left = FrameWidth, Right = FrameWidth, Top = FrameWidth, Bottom = FrameWidth } : default;
         if (DwmSetWindowAttribute(window.Handle, SystemBackdropType, ref backdrop, sizeof(int)) != 0)
             return false;
 

@@ -15,16 +15,38 @@ internal sealed class IconButton : Button
         Descriptions.SetToolTip(this, description);
     }
 
+    private const TextFormatFlags GlyphFlags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+        TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+
     protected override void OnPaint(PaintEventArgs e)
     {
-        if (!Enabled && !SystemInformation.HighContrast && BackColor.GetBrightness() < 0.45f)
+        if (SystemInformation.HighContrast)
         {
-            e.Graphics.Clear(BackColor);
-            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Color.FromArgb(150, 166, 189),
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            base.OnPaint(e);
             return;
         }
-        base.OnPaint(e);
+
+        // FlatButton's normal text layout reserves extra space below the glyph.
+        var hover = Enabled && ClientRectangle.Contains(PointToClient(MousePosition));
+        var surface = hover ? (Capture ? FlatAppearance.MouseDownBackColor : FlatAppearance.MouseOverBackColor) : BackColor;
+        e.Graphics.Clear(surface.IsEmpty ? BackColor : surface);
+        var ink = Enabled ? ForeColor : BackColor.GetBrightness() < 0.45f
+            ? Color.FromArgb(150, 166, 189) : SystemColors.GrayText;
+        var bounds = ClientRectangle;
+        var limit = Math.Min(bounds.Width, bounds.Height) - 4;
+        if (limit <= 0) return;
+
+        if (Font.SizeInPoints * e.Graphics.DpiY / 72f > limit)
+        {
+            using var fitted = new Font(Font.FontFamily, limit, Font.Style, GraphicsUnit.Pixel);
+            TextRenderer.DrawText(e.Graphics, Text, fitted, bounds, ink, GlyphFlags);
+        }
+        else
+        {
+            TextRenderer.DrawText(e.Graphics, Text, Font, bounds, ink, GlyphFlags);
+        }
+        if (Focused && ShowFocusCues)
+            ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(bounds, -1, -1), ink, BackColor);
     }
 
     public void SetDescription(string description) => Descriptions.SetToolTip(this, description);

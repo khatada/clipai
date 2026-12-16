@@ -247,12 +247,11 @@ internal sealed partial class PreviewForm : Form
 
         WindowAppearance.ApplyTitleBar(this, DarkMode);
         var acrylic = WindowAppearance.ApplyBackdrop(this, appearance.TransparentBackground);
-        Padding = acrylic ? new Padding(8) : Padding.Empty;
+        Padding = acrylic ? new Padding(WindowAppearance.FrameWidth) : Padding.Empty;
         if (acrylic)
         {
-            // A black GDI client background lets the extended DWM backdrop show through.
+            // Only the reserved frame is glass. Keep every child on an opaque palette.
             BackColor = Color.Black;
-            tools.BackColor = Color.Transparent;
         }
 
         tabs.Invalidate();
