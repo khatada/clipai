@@ -73,6 +73,7 @@ internal static class WindowAppearance
         }
         if (control is EditorTabs tabs)
         {
+            tabs.StripColor = contrast ? SystemColors.Control : dark ? DarkSurface : LightSurface;
             tabs.Invalidate();
         }
         if (control is MenuStrip menu)

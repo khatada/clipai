@@ -43,6 +43,9 @@ internal sealed class EditorTabs : TabControl
     private int hoveredClose = -1;
     public event Action<int>? CloseRequested;
 
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal Color StripColor { get; set; } = SystemColors.Control;
+
     public EditorTabs()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint, true);
@@ -87,7 +90,7 @@ internal sealed class EditorTabs : TabControl
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        e.Graphics.Clear(BackColor);
+        e.Graphics.Clear(StripColor);
         for (int i = 0; i < TabCount; i++)
         {
             var bounds = GetTabRect(i);
