@@ -430,7 +430,9 @@ internal static class Program
             window.Show();
             Application.DoEvents();
     
-            window.ImportFileAsync(path, associate: true).GetAwaiter().GetResult();
+            var imported = window.ImportFileAsync(path, associate: true);
+            WaitForUi(() => imported.IsCompleted);
+            imported.GetAwaiter().GetResult();
             Application.DoEvents();
             Equal(path, window.CurrentFilePath, "Open associates the source file");
             Equal(false, window.IsCurrentFileDirty, "Opened file starts clean");
