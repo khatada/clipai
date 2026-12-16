@@ -421,68 +421,72 @@ internal static class Program
 
     private static void CheckFileLifecycle()
     {
-        using var dir = Directory.CreateTempSubdirectory();
-        var path = Path.Combine(dir.FullName, "memo.md");
-        File.WriteAllText(path, "alpha\nbeta\n", new System.Text.UTF8Encoding(false));
-        using var window = new PreviewForm(workspaceDirectory: dir.FullName);
-        window.Show();
-        Application.DoEvents();
-
-        window.ImportFileAsync(path, associate: true).GetAwaiter().GetResult();
-        Application.DoEvents();
-        Equal(path, window.CurrentFilePath, "Open associates the source file");
-        Equal(false, window.IsCurrentFileDirty, "Opened file starts clean");
-        var tabs = Find<TabControl>(window);
-        var body = Find<TextBox>(tabs.SelectedTab!, box => box.AccessibleName == "本文");
-        Equal("alpha\nbeta\n", body.Text.ReplaceLineEndings("\n"), "Open UTF-8 LF text");
-
-        body.Text = "updated\nline\n";
-        Application.DoEvents();
-        Equal(true, window.IsCurrentFileDirty, "Typing marks the tab dirty");
-        window.SaveTab();
-        var bytes = File.ReadAllBytes(path);
-        Equal(false, bytes.Take(3).SequenceEqual(new byte[] { 0xef, 0xbb, 0xbf }), "UTF-8 remains without BOM");
-        Equal("updated\nline\n", File.ReadAllText(path).ReplaceLineEndings("\n"), "Ctrl+S overwrites the associated file");
-        Equal(false, window.IsCurrentFileDirty, "Successful save clears dirty state");
-
-        body.Text = "newer\n";
-        window.SaveTab();
-        window.RestorePreviousSave();
-        Equal("updated\nline\n", body.Text.ReplaceLineEndings("\n"), "Restore previous save");
-        Equal(true, window.IsCurrentFileDirty, "Restored history remains unsaved");
-
-        File.WriteAllText(path, "external\n", new System.Text.UTF8Encoding(false));
-        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(2));
-        window.FileDecision = _ => DialogResult.No;
-        window.SaveTab();
-        Equal("external\n", body.Text.ReplaceLineEndings("\n"), "External change can be reloaded instead of overwritten");
-        Equal(false, window.IsCurrentFileDirty, "External reload is clean");
-
-        body.Text = "editor wins\n";
-        File.WriteAllText(path, "external again\n", new System.Text.UTF8Encoding(false));
-        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(4));
-        window.FileDecision = _ => DialogResult.Yes;
-        window.SaveTab();
-        Equal("editor wins\n", File.ReadAllText(path).ReplaceLineEndings("\n"), "External change can be explicitly overwritten");
-
-        window.SetFileEncoding("shift_jis");
-        window.SetFileNewLine("CRLF");
-        var sjis = Path.Combine(dir.FullName, "sjis.txt");
-        Equal(true, window.SaveTabTo(sjis), "Save As path");
-        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
-        Equal("editor wins\r\n", System.Text.Encoding.GetEncoding(932).GetString(File.ReadAllBytes(sjis)), "Shift_JIS and CRLF save");
-
-        var settings = AppSettings.Load(Path.Combine(dir.FullName, AppSettings.FileName))!;
-        Equal(true, settings.RecentFiles.ReplaceLineEndings("\n").Split('\n').Contains(sjis), "Recent file list persists");
-        body.Text += "unsaved";
-        window.FileDecision = _ => DialogResult.Cancel;
-        var count = tabs.TabCount;
-        window.WorkspaceKey(Keys.Control | Keys.W);
-        Equal(count, tabs.TabCount, "Cancel keeps a dirty tab open");
-        window.FileDecision = _ => DialogResult.No;
-        window.WorkspaceKey(Keys.Control | Keys.W);
-        Equal(count - 1, tabs.TabCount, "Discard closes a dirty tab");
-        Console.WriteLine("PASS: open, overwrite, Save As, encoding, conflict, history and safe close");
+            var dir = Directory.CreateTempSubdirectory();
+            try
+            {
+            var path = Path.Combine(dir.FullName, "memo.md");
+            File.WriteAllText(path, "alpha\nbeta\n", new System.Text.UTF8Encoding(false));
+            using var window = new PreviewForm(workspaceDirectory: dir.FullName);
+            window.Show();
+            Application.DoEvents();
+    
+            window.ImportFileAsync(path, associate: true).GetAwaiter().GetResult();
+            Application.DoEvents();
+            Equal(path, window.CurrentFilePath, "Open associates the source file");
+            Equal(false, window.IsCurrentFileDirty, "Opened file starts clean");
+            var tabs = Find<TabControl>(window);
+            var body = Find<TextBox>(tabs.SelectedTab!, box => box.AccessibleName == "本文");
+            Equal("alpha\nbeta\n", body.Text.ReplaceLineEndings("\n"), "Open UTF-8 LF text");
+    
+            body.Text = "updated\nline\n";
+            Application.DoEvents();
+            Equal(true, window.IsCurrentFileDirty, "Typing marks the tab dirty");
+            window.SaveTab();
+            var bytes = File.ReadAllBytes(path);
+            Equal(false, bytes.Take(3).SequenceEqual(new byte[] { 0xef, 0xbb, 0xbf }), "UTF-8 remains without BOM");
+            Equal("updated\nline\n", File.ReadAllText(path).ReplaceLineEndings("\n"), "Ctrl+S overwrites the associated file");
+            Equal(false, window.IsCurrentFileDirty, "Successful save clears dirty state");
+    
+            body.Text = "newer\n";
+            window.SaveTab();
+            window.RestorePreviousSave();
+            Equal("updated\nline\n", body.Text.ReplaceLineEndings("\n"), "Restore previous save");
+            Equal(true, window.IsCurrentFileDirty, "Restored history remains unsaved");
+    
+            File.WriteAllText(path, "external\n", new System.Text.UTF8Encoding(false));
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(2));
+            window.FileDecision = _ => DialogResult.No;
+            window.SaveTab();
+            Equal("external\n", body.Text.ReplaceLineEndings("\n"), "External change can be reloaded instead of overwritten");
+            Equal(false, window.IsCurrentFileDirty, "External reload is clean");
+    
+            body.Text = "editor wins\n";
+            File.WriteAllText(path, "external again\n", new System.Text.UTF8Encoding(false));
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(4));
+            window.FileDecision = _ => DialogResult.Yes;
+            window.SaveTab();
+            Equal("editor wins\n", File.ReadAllText(path).ReplaceLineEndings("\n"), "External change can be explicitly overwritten");
+    
+            window.SetFileEncoding("shift_jis");
+            window.SetFileNewLine("CRLF");
+            var sjis = Path.Combine(dir.FullName, "sjis.txt");
+            Equal(true, window.SaveTabTo(sjis), "Save As path");
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+            Equal("editor wins\r\n", System.Text.Encoding.GetEncoding(932).GetString(File.ReadAllBytes(sjis)), "Shift_JIS and CRLF save");
+    
+            var settings = AppSettings.Load(Path.Combine(dir.FullName, AppSettings.FileName))!;
+            Equal(true, settings.RecentFiles.ReplaceLineEndings("\n").Split('\n').Contains(sjis), "Recent file list persists");
+            body.Text += "unsaved";
+            window.FileDecision = _ => DialogResult.Cancel;
+            var count = tabs.TabCount;
+            window.WorkspaceKey(Keys.Control | Keys.W);
+            Equal(count, tabs.TabCount, "Cancel keeps a dirty tab open");
+            window.FileDecision = _ => DialogResult.No;
+            window.WorkspaceKey(Keys.Control | Keys.W);
+            Equal(count - 1, tabs.TabCount, "Discard closes a dirty tab");
+            Console.WriteLine("PASS: open, overwrite, Save As, encoding, conflict, history and safe close");
+        }
+        finally { dir.Delete(true); }
     }
 
     private sealed class DeniedHandler : HttpMessageHandler
