@@ -79,6 +79,7 @@ internal static class Program
                 _ => "# 見出し\n\n**太字**\n\n- 項目\n\n| 列 | 値 |\n| --- | --- |\n| 形式 | Markdown |\n\n[参考](https://example.com)\n\n~~~text\nコード\n~~~"
             });
         }, readImageText: (png, settings, token) => ScreenshotOcr.ReadAsync(png, settings, token, imageClient));
+        window.FileDecision = _ => DialogResult.No;
         window.Show();
         Application.DoEvents();
 
