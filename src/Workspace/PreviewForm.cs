@@ -140,7 +140,7 @@ internal sealed partial class PreviewForm : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    private void CloseTab(int index)
+    internal void CloseTab(int index)
     {
         var tab = tabs.TabPages[index];
         if (pinned.Contains(tab) || floating.ContainsKey(tab) || !ConfirmCloseFile(tab)) return;
