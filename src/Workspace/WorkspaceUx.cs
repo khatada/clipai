@@ -146,6 +146,8 @@ internal sealed partial class PreviewForm
                 status.Text = "未対応のファイル形式です";
                 return;
             }
+            if (associate && SelectAssociatedFile(path))
+                return;
 
             var info = new FileInfo(path);
             if (info.Length > (image ? MaxImageFileBytes : MaxTextFileBytes))
