@@ -36,6 +36,12 @@ internal static class Program
             return;
         }
 
+        if (args is ["--capture-diff", var screenshotPath])
+        {
+            CaptureDiffScreenshot(screenshotPath);
+            return;
+        }
+
         CheckTrace();
         CheckExport();
         CheckClaudeCode();
@@ -1596,6 +1602,65 @@ internal static class Program
                 throw new InvalidOperationException("The reopened GUI did not finish restoring.");
             }
             Equal(0, restored.ExitCode, "Reopened GUI verified its recovered workspace");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static void CaptureDiffScreenshot(string path)
+    {
+        var directory = Directory.CreateTempSubdirectory("clipai-diff-capture-");
+        try
+        {
+            new AppSettings(DarkMode: true) { Scheme = "Monokai", Wrap = true, LineNumbers = true, Points = 12 }
+                .Save(Path.Combine(directory.FullName, AppSettings.FileName));
+            Clipboard.SetText("""
+                打ち合わせメモ　12月16日
+
+                次回のリリースに向けて、以下の項目を確認します。
+
+                ・Windows 11 での起動時間
+                ・スクリーンショットの取り込みと再コピー
+                ・校正後の文章と原文の比較
+
+                確認結果は金曜日までにチームへ共有してください。
+                """);
+            using var window = new PreviewForm(workspaceDirectory: directory.FullName);
+            window.StartPosition = FormStartPosition.Manual;
+            window.Location = new Point(40, 40);
+            window.Size = new Size(1280, 760);
+            window.Show();
+            Application.DoEvents();
+
+            var tab = Find<TabControl>(window).SelectedTab!;
+            var body = Find<TextBox>(tab, box => box.AccessibleName == "本文");
+            PasteResult(body, """
+                打ち合わせメモ　12月16日
+
+                次回のリリースに向けて、以下の項目を確認します。
+
+                ・Windows 11 での起動速度を計測
+                ・スクリーンショットの取り込みと再コピー
+                ・校正後の文章を原文と比較
+
+                確認結果は金曜日までにチームへ共有します。
+                """);
+            Click(tab, "差分を表示");
+            window.Activate();
+            window.BringToFront();
+            Application.DoEvents();
+            Thread.Sleep(300);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            using var bitmap = new Bitmap(window.Width, window.Height);
+            using (var graphics = Graphics.FromImage(bitmap))
+                graphics.CopyFromScreen(window.Left, window.Top, 0, 0, bitmap.Size);
+            bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            if (new FileInfo(path).Length == 0)
+                throw new InvalidOperationException("Diff screenshot is empty.");
+            window.Close();
         }
         finally
         {
