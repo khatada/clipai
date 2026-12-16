@@ -70,7 +70,7 @@ internal sealed partial class TextItemView
         };
         foreach (var preset in presets)
             actions.Add(("AI送信  " + preset, () => _ = RunEditAsync(preset)));
-        QuickDialog.Choose(this, "クイック操作", actions);
+        QuickDialog.Choose(this, "クイック操作", actions, prompt => _ = RunEditAsync(prompt));
     }
 
     private ContextMenuStrip MenuForActions()

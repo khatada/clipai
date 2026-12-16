@@ -207,10 +207,13 @@ internal static class QuickDialog
         return dialog;
     }
 
-    internal static void Choose(Control owner, string title, List<(string Name, Action Run)> actions)
+    internal static void Choose(Control owner, string title, List<(string Name, Action Run)> actions,
+        Action<string>? runText = null)
     {
         using var dialog = Create(owner, title, 300);
-        var filter = new TextBox { Dock = DockStyle.Top, AccessibleName = title, PlaceholderText = "検索  ·  ↑ ↓ で選択、Enter で実行" };
+        var placeholder = runText is null ? "検索  ·  ↑ ↓ で選択、Enter で実行"
+            : "操作を検索、またはAI指示を入力  ·  Enter で実行";
+        var filter = new TextBox { Dock = DockStyle.Top, AccessibleName = title, PlaceholderText = placeholder };
         var list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, TabStop = false, HorizontalScrollbar = true };
         var matches = new List<Action>();
         void RefreshList()
@@ -224,6 +227,12 @@ internal static class QuickDialog
                     list.Items.Add(name);
                     matches.Add(run);
                 }
+            if (matches.Count == 0 && runText is not null && filter.Text.Length > 0)
+            {
+                var prompt = filter.Text;
+                list.Items.Add($"AI送信  {prompt}");
+                matches.Add(() => runText(prompt));
+            }
             if (matches.Count > 0)
                 list.SelectedIndex = 0;
             list.EndUpdate();
