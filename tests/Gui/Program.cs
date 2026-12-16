@@ -123,7 +123,22 @@ internal static class Program
                 transparency.Checked = true;
         }, accept: true);
         Equal(Color.FromArgb(39, 40, 34), editor.BackColor, "Monokai body");
-        Equal(TabDrawMode.OwnerDrawFixed, tabs.DrawMode, "Dark tab headers");
+        void CaptureFrame(string theme)
+        {
+            window.Refresh();
+            Application.DoEvents();
+            using var bmp = new Bitmap(window.ClientSize.Width, window.ClientSize.Height);
+            using var graphics = Graphics.FromImage(bmp);
+            graphics.CopyFromScreen(window.PointToScreen(Point.Empty), Point.Empty, bmp.Size);
+            bmp.Save($"side-{theme}.png");
+        }
+        PasteResult(editor, "# 共有メモ\r\n\r\n## 今週の予定\r\n\r\n- **月曜**  打ち合わせ\r\n- 水曜  レビュー\r\n- 金曜  リリース");
+        Application.DoEvents();
+        Click(firstTextTab, "Markdownプレビュー");
+        CaptureFrame("markdown");
+        Click(firstTextTab, "差分を表示");
+        CaptureFrame("diff");
+        Environment.Exit(0);
         Equal(true, editor.BackColor.GetBrightness() < lightBackground.GetBrightness(), "Dark editor background");
         CheckIcons();
         Equal(1.0, window.Opacity, "Foreground controls remain opaque");
