@@ -18,7 +18,7 @@ internal sealed partial class PreviewForm
         internal bool Dirty;
     }
 
-    private sealed record TextFileData(string Text, string EncodingName, string NewLine, long LastWriteUtc, long Length);
+    internal sealed record TextFileData(string Text, string EncodingName, string NewLine, long LastWriteUtc, long Length);
 
     private readonly Dictionary<TabPage, TabFileState> fileStates = [];
     internal Func<string, DialogResult>? FileDecision;
@@ -270,6 +270,9 @@ internal sealed partial class PreviewForm
     internal bool FileEncodingIs(string name) => tabs.SelectedTab is { } page && FileState(page).EncodingName == name;
     internal bool FileNewLineIs(string name) => tabs.SelectedTab is { } page && FileState(page).NewLine == name;
     internal bool HasBoundTextFile => tabs.SelectedTab is { } page && View(page) is TextItemView && FileState(page).Path is not null;
+    internal bool HasBoundFile => tabs.SelectedTab is { } page && FileState(page).Path is not null;
+    internal bool IsCurrentFileDirty => tabs.SelectedTab is { } page && IsFileDirty(page);
+    internal string? CurrentFilePath => tabs.SelectedTab is { } page ? FileState(page).Path : null;
 
     internal async void CompareWithSavedFile()
     {
