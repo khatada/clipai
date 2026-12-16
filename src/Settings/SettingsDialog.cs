@@ -79,6 +79,12 @@ internal sealed class SettingsDialog : Form
         var selection = new CheckBox { Text = "選択時の操作を表示", AutoSize = true, Checked = !current.HideSelectionTools };
         display.Controls.Add(selection);
         AddRow(controls, "表示", display);
+        var scheme = new ComboBox { AccessibleName = "カラースキーム", DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+        scheme.Items.AddRange(["標準", "Monokai", "Dracula", "Nord"]);
+        scheme.SelectedItem = current.Scheme;
+        scheme.SelectedIndexChanged += (_, _) => { if (scheme.SelectedIndex > 0) dark.Checked = true; };
+        dark.CheckedChanged += (_, _) => { if (!dark.Checked) scheme.SelectedIndex = 0; };
+        AddRow(controls, "カラースキーム", scheme);
         var wrap = new CheckBox { Text = "右端で折り返す", Checked = current.Wrap, AutoSize = true };
         var lines = new CheckBox { Text = "行番号を表示", Checked = current.LineNumbers, AutoSize = true };
         var editor = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
@@ -191,7 +197,7 @@ internal sealed class SettingsDialog : Form
             if (!clearKey.Checked && key.Length == 0 && input.SameEndpoint(current.Llm))
                 key = current.Llm.ApiKey;
 
-            SelectedSettings = current with { DarkMode = dark.Checked, TransparentBackground = transparent.Checked,
+            SelectedSettings = current with { Scheme = scheme.Text, DarkMode = dark.Checked, TransparentBackground = transparent.Checked,
                 Wrap = wrap.Checked, LineNumbers = lines.Checked, TabColumns = (int)tabWidth.Value,
                 BodyFont = family.Length == 0 && points.Value != current.Points ? Font.Name : family, Points = (int)points.Value,
                 Position = current.Position, CopyMode = copyMode.SelectedIndex, HideSelectionTools = !selection.Checked,

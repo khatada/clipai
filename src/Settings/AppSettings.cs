@@ -77,6 +77,7 @@ internal sealed record LlmSettings(
 
 internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackground = false)
 {
+    public string Scheme { get; init; } = "標準";
     public string BodyFont { get; init; } = "";
     public int Points { get; init; } = 12;
     public int TabColumns { get; init; } = 4;
@@ -121,6 +122,8 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
             bool.TryParse(values.GetValueOrDefault("Appearance.DarkMode"), out var dark) && dark,
             bool.TryParse(values.GetValueOrDefault("Appearance.TransparentBackground"), out var transparent) && transparent)
         {
+            Scheme = values.GetValueOrDefault("Appearance.Scheme") is "Monokai" or "Dracula" or "Nord"
+                ? values["Appearance.Scheme"] : "標準",
             BodyFont = values.GetValueOrDefault("Editing.BodyFont", ""),
             Points = int.TryParse(values.GetValueOrDefault("Editing.Points"), out var size) ? Math.Clamp(size, 7, 48) : 12,
             TabColumns = int.TryParse(values.GetValueOrDefault("Editing.TabColumns"), out var width) ? Math.Clamp(width, 1, 16) : 4,
@@ -148,6 +151,7 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
         var contents = $"""
             [Appearance]
             Position={Position}
+            Scheme={Scheme}
             DarkMode={DarkMode.ToString().ToLowerInvariant()}
             TransparentBackground={TransparentBackground.ToString().ToLowerInvariant()}
 

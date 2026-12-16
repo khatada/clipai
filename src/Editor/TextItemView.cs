@@ -492,7 +492,7 @@ internal sealed partial class TextItemView : UserControl
     }
 
     internal string ExportText => result.Text;
-    private Panel? side;
+    private Panel? reviewPane;
     private RichTextBox? markdown;
     private System.Windows.Forms.Timer? refreshPreview;
 
@@ -503,11 +503,13 @@ internal sealed partial class TextItemView : UserControl
         markdown = null;
         side?.Dispose();
         side = null;
+        reviewPane?.Dispose();
+        reviewPane = null;
     }
 
     private void ShowSide(RichTextBox view, string title, Action close)
     {
-        var pane = side = new Panel { Dock = DockStyle.Right, AccessibleName = title };
+        var pane = reviewPane = new Panel { Dock = DockStyle.Right, AccessibleName = title };
         void ResizePane(object? sender, EventArgs args) => pane.Width = canvas.ClientSize.Width / 2;
         ResizePane(null, EventArgs.Empty);
         canvas.Resize += ResizePane;

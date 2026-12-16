@@ -117,10 +117,12 @@ internal static class Program
         EditSettings(window, dialog =>
         {
             Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = true;
+            Find<ComboBox>(dialog, box => box.AccessibleName == "カラースキーム").SelectedItem = "Monokai";
             var transparency = Find<CheckBox>(dialog, box => box.Text == "背景透過");
             if (transparency.Enabled)
                 transparency.Checked = true;
         }, accept: true);
+        Equal(Color.FromArgb(39, 40, 34), editor.BackColor, "Monokai body");
         Equal(TabDrawMode.OwnerDrawFixed, tabs.DrawMode, "Dark tab headers");
         Equal(true, editor.BackColor.GetBrightness() < lightBackground.GetBrightness(), "Dark editor background");
         CheckIcons();
@@ -419,7 +421,7 @@ internal static class Program
     {
         EditSettings(window, dialog =>
         {
-            Find<ComboBox>(dialog, box => box.AccessibleName != "コピーの既定動作").SelectedIndex = (int)LlmProvider.OpenRouter;
+            Find<ComboBox>(dialog, box => box.Items.Contains("OpenRouter")).SelectedIndex = (int)LlmProvider.OpenRouter;
             Find<TextBox>(dialog, box => box.AccessibleName == "API URL").Text = "https://example.invalid/api/v1/responses";
             Find<TextBox>(dialog, box => box.AccessibleName == "モデル").Text = "test/vision";
             Find<TextBox>(dialog, box => box.AccessibleName == "APIキー").Text = "ocr-test-key";
@@ -1578,7 +1580,7 @@ internal static class Program
             EditSettings(window, dialog =>
             {
                 Find<CheckBox>(dialog, box => box.Text == "ダークモード").Checked = true;
-                Find<ComboBox>(dialog, box => box.AccessibleName != "コピーの既定動作").SelectedIndex = (int)LlmProvider.OpenRouter;
+                Find<ComboBox>(dialog, box => box.Items.Contains("OpenRouter")).SelectedIndex = (int)LlmProvider.OpenRouter;
                 Find<TextBox>(dialog, box => box.AccessibleName == "API URL").Text = "https://example.invalid/api/v1/responses";
                 Find<TextBox>(dialog, box => box.AccessibleName == "モデル").Text = "test/model";
                 Find<TextBox>(dialog, box => box.AccessibleName == "APIキー").Text = "gui-check-secret";
