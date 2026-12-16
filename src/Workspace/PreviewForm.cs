@@ -382,12 +382,6 @@ internal sealed partial class PreviewForm : Form
         }
     }
 
-    internal void PictureChanged(ImageItemView view, Image oldImage)
-    {
-        MarkImageDirty(view);
-        ScheduleWorkspaceSave();
-    }
-
     private ImageItemView CreateImageView(Image image, Guid? id = null) =>
         new(image, () => appearance.Llm, readImageText, (origin, text) =>
         {
