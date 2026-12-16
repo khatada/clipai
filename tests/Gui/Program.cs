@@ -18,6 +18,12 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 
+        if (args is ["--capture-narrow", var outputDirectory])
+        {
+            CaptureNarrow(outputDirectory);
+            return;
+        }
+
         if (args is ["--run-shortcut-instance", var workspaceDirectory, var instance])
         {
             global::Program.Run([ClipboardActivation.ImportArgument], instance, workspaceDirectory);
@@ -334,6 +340,48 @@ internal static class Program
         if (failure is not null)
             throw new InvalidOperationException("Settings dialog check failed.", failure);
         Equal(true, verified, "Settings dialog was exercised");
+    }
+
+
+    private static void CaptureNarrow(string outputDirectory)
+    {
+        Directory.CreateDirectory(outputDirectory);
+        Clipboard.SetText("会議は火曜日です。確認事項は三件あります。");
+        using var window = new PreviewForm((text, instruction, token) =>
+            Task.FromResult("会議は水曜日です。確認事項は三件あります。"));
+        window.Show();
+        Application.DoEvents();
+        window.Size = new Size(window.MinimumSize.Width, 600);
+        Application.DoEvents();
+        var tab = Find<TabControl>(window).SelectedTab!;
+        var editor = Find<TextBox>(tab, box => box.AccessibleName == "本文");
+        var prompt = Find<TextBox>(tab, box => box.AccessibleName == "AIへの指示");
+        prompt.Text = "曜日の誤りを直してください";
+        Click(tab, "AI編集");
+        WaitForUi(() => editor.Text.Contains("水曜日", StringComparison.Ordinal));
+        MenuClick(window, "表示", "Markdownプレビュー");
+        SaveWindow(window, Path.Combine(outputDirectory, "narrow-markdown.png"));
+        Find<TextItemView>(tab).HandleShortcut(Keys.Escape);
+        MenuClick(window, "差分・履歴", "原文と比較");
+        SaveWindow(window, Path.Combine(outputDirectory, "narrow-diff.png"));
+        var side = Descendants(tab).OfType<Panel>().Single(p => p.AccessibleName.EndsWith("との差分", StringComparison.Ordinal));
+        Console.WriteLine($"NARROW client={window.ClientSize.Width} editor={editor.Width} side={side.Width} dpi={window.DeviceDpi}");
+        Equal(true, editor.Width >= 260, "Narrow editor remains usable");
+        Equal(true, side.Width >= 200, "Narrow review remains readable");
+        Find<TextItemView>(tab).HandleShortcut(Keys.Escape);
+        Equal(true, editor.Focused, "Escape returns focus to editor");
+        Click(tab, "結果をコピー");
+        Equal("会議は水曜日です。確認事項は三件あります。", Clipboard.GetText(), "Copy result after review");
+    }
+
+    private static void SaveWindow(Form window, string path)
+    {
+        window.Refresh();
+        Application.DoEvents();
+        using var image = new Bitmap(window.ClientSize.Width, window.ClientSize.Height);
+        using var graphics = Graphics.FromImage(image);
+        graphics.CopyFromScreen(window.PointToScreen(Point.Empty), Point.Empty, image.Size);
+        image.Save(path);
     }
 
     private static void CheckMarkdownPreview(PreviewForm window, TabPage tab)
