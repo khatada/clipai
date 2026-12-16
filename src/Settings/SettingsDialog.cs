@@ -50,7 +50,7 @@ internal sealed class SettingsDialog : Form
         dark.Checked = current.DarkMode;
         transparent.Checked = current.TransparentBackground;
         transparent.Enabled = WindowAppearance.SupportsBackdrop;
-        provider.Items.AddRange(["OpenAI", "OpenRouter", "OpenAI互換（Responses）", "Claude Code（CLI）"]);
+        provider.Items.AddRange(["OpenAI", "OpenRouter", "OpenAI互換（Responses）", "Gemini 3.8 Flash", "Gemini（独自・api-key）", "Claude Code（CLI）"]);
         int claudeIndex = provider.Items.Count - 1;
         bool UseCli() => provider.SelectedIndex == claudeIndex;
         provider.SelectedIndex = current.Llm.UseClaudeCode ? claudeIndex : (int)current.Llm.Provider;
@@ -141,7 +141,8 @@ internal sealed class SettingsDialog : Form
         LlmSettings Input() => new((LlmProvider)provider.SelectedIndex, url.Text.Trim(), model.Text.Trim());
         void RefreshHints()
         {
-            url.Enabled = model.Enabled = !UseCli();
+            url.Enabled = !UseCli() && provider.SelectedIndex != (int)LlmProvider.Gemini;
+            model.Enabled = url.Enabled && provider.SelectedIndex != (int)LlmProvider.CustomGemini;
             apiKey.Enabled = !UseCli() && !clearKey.Checked;
             clearKey.Visible = !UseCli() && current.Llm.ApiKey.Length > 0;
             if (UseCli())
@@ -152,8 +153,9 @@ internal sealed class SettingsDialog : Form
                 return;
             }
             var input = Input();
-            url.PlaceholderText = input.DefaultUrl;
-            model.PlaceholderText = input.DefaultModel;
+            var custom = input.Provider == LlmProvider.CustomGemini;
+            url.PlaceholderText = custom ? "https://…/models/…:generateContent（完全URL）" : input.DefaultUrl;
+            model.PlaceholderText = custom ? "接続先のURLで指定" : input.DefaultModel;
             apiKey.PlaceholderText = current.Llm.ApiKey.Length > 0 && input.SameEndpoint(current.Llm)
                 ? "空欄で保存済みのキーを保持" : "APIキーを入力";
         }
@@ -175,7 +177,7 @@ internal sealed class SettingsDialog : Form
             try
             {
                 if (!UseCli()) input.ResolveUrl();
-                if (!UseCli() && input.Model.Length == 0 && input.DefaultModel.Length == 0)
+                if (!UseCli() && input.Provider != LlmProvider.CustomGemini && input.Model.Length == 0 && input.DefaultModel.Length == 0)
                     throw new InvalidOperationException("モデル名を入力してください。");
             }
             catch (InvalidOperationException ex)

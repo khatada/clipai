@@ -22,8 +22,12 @@ internal static class PatchAgent
             throw new InvalidOperationException("設定画面で選択したLLMプロバイダのAPIキーを入力してください。");
 
         var model = settings.Model.Length == 0 ? settings.DefaultModel : settings.Model;
-        if (string.IsNullOrWhiteSpace(model))
+        if (settings.Provider != LlmProvider.CustomGemini && string.IsNullOrWhiteSpace(model))
             throw new InvalidOperationException("設定画面でモデル名を入力してください。");
+        if (settings.Provider is LlmProvider.Gemini or LlmProvider.CustomGemini)
+            return await DirectEdit.EditAsync(original, instruction, question, (system, input) =>
+                Gemini.SendAsync(client, settings.Provider, url, key, system, input, null, cancellationToken)).ConfigureAwait(false);
+
         const string instructions = """
             Edit the virtual document clipboard.txt according to the user's instruction.
             If the document is empty, generate the requested text by inserting new lines in the empty file.
