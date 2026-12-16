@@ -3,32 +3,15 @@ using Markdig.Extensions.Tables;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
-internal sealed class MarkdownPreview : Form
+internal static class MarkdownPreview
 {
     private static readonly MarkdownPipeline Pipeline =
         new MarkdownPipelineBuilder().DisableHtml().UsePipeTables().Build();
 
-    public MarkdownPreview(string markdown, bool dark)
+    public static void Render(RichTextBox preview, string markdown)
     {
-        Text = "Markdown プレビュー";
-        ClientSize = new Size(760, 510);
-        MinimumSize = new Size(420, 240);
-        StartPosition = FormStartPosition.CenterParent;
-        ShowInTaskbar = false;
-
-        var preview = new RichTextBox
-        {
-            Dock = DockStyle.Fill,
-            DetectUrls = false,
-            AccessibleName = "Markdownの整形表示"
-        };
-        var close = new Button { Text = "閉じる", Dock = DockStyle.Bottom, DialogResult = DialogResult.Cancel };
-        Controls.Add(preview);
-        Controls.Add(close);
-        CancelButton = close;
-        WindowAppearance.ApplyPalette(this, dark);
-        Shown += (_, _) => WindowAppearance.ApplyTitleBar(this, dark);
-
+        preview.ReadOnly = false;
+        preview.Clear();
         using var renderer = new PreviewRenderer(preview);
         foreach (var block in Markdown.Parse(markdown, Pipeline))
             renderer.RenderBlock(block);

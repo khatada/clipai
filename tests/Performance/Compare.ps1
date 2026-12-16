@@ -12,7 +12,7 @@ $lazy = 'ba7b3dc3d6937932d13b229414e6356896962ac2'
 $repository = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
 $Candidate = (git -C $repository rev-parse --verify "${Candidate}^{commit}").Trim()
 $versions = [ordered]@{ before = $base; lazy = $lazy; candidate = $Candidate }
-# The PR workflow passes the base SHA. Compare toolbar and frame rendering on the exact reviewed head on the same runner.
+# The PR workflow passes the base SHA. Compare sidebar and diagnostics on the exact reviewed head on the same runner.
 if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:GITHUB_EVENT_PATH) {
     $pr = (Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json).pull_request
     if ($Candidate -eq $pr.base.sha) {

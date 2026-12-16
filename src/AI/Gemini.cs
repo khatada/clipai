@@ -25,9 +25,7 @@ internal static class Gemini
             contents = new[] { new { role = "user", parts } }
         });
         RequestUsage.Current.Value?.Call(custom ? "Gemini（独自）" : "Gemini 3.8 Flash");
-        using var response = await (client ?? Client).SendAsync(request, token).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException($"Gemini API エラー（HTTP {(int)response.StatusCode}）。APIキーと利用上限を確認してください。");
+        using var response = await AiTrace.SendAsync(client ?? Client, request, key, png is not null, token).ConfigureAwait(false);
 
         try
         {

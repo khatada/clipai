@@ -97,6 +97,7 @@ internal sealed partial class PreviewForm : Form
         };
         Disposed += (_, _) =>
         {
+            AiTrace.Reset();
             saveTimer.Dispose();
             // Dispose can be called without closing the form first.
             savingWorkspace?.GetAwaiter().GetResult();
@@ -112,6 +113,7 @@ internal sealed partial class PreviewForm : Form
         if (tabs.SelectedTab?.Controls.OfType<ImageItemView>().FirstOrDefault() is { } picture &&
             picture.ImageKey(keyData))
             return true;
+        if (keyData == (Keys.Control | Keys.S)) { SaveTabAs(); return true; }
         if (keyData == (Keys.Control | Keys.W) && tabs.SelectedIndex >= 0)
         {
             CloseTab(tabs.SelectedIndex);

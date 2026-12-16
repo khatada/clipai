@@ -160,6 +160,7 @@ internal sealed partial class TextItemView : UserControl
         Disposed += (_, _) =>
         {
             lifetime.Cancel();
+            refreshPreview?.Dispose();
             lifetime.Dispose();
             editorFont?.Dispose();
             popup?.Dispose();
@@ -190,6 +191,7 @@ internal sealed partial class TextItemView : UserControl
         instruction.TextChanged += (_, _) => WorkspaceChanged?.Invoke();
         result.TextChanged += (_, _) =>
         {
+            if (refreshPreview is { } timer) { timer.Stop(); timer.Start(); }
             if (review is not null) ClearReview();
             if (result.IsHandleCreated) UpdateCount(result.SelectionLength);
             if (restoringResult || pendingManualEdit)
@@ -268,7 +270,7 @@ internal sealed partial class TextItemView : UserControl
         catch (Exception) when (request.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            error = ex.Message;
+            error = AiTrace.Failure(question ? "質問" : "AI編集", ex);
         }
         usage.Stop();
 
@@ -341,6 +343,7 @@ internal sealed partial class TextItemView : UserControl
 
     private void OnResultKeyDown(object? sender, KeyEventArgs e)
     {
+        if (difference is not null) return;
         if (!e.Control || e.Alt || e.KeyCode is not (Keys.Z or Keys.Y))
             return;
 
@@ -412,6 +415,7 @@ internal sealed partial class TextItemView : UserControl
         }
         if (Processing || difference is not null) return;
         RecordPendingManualEdit();
+        CloseSide();
         var pane = revisionPane = new Panel
         {
             Dock = DockStyle.Right, AutoScroll = true, AccessibleName = "AI編集履歴",
@@ -487,15 +491,62 @@ internal sealed partial class TextItemView : UserControl
         (active ?? pane.Controls.OfType<Button>().Last()).Focus();
     }
 
+    internal string ExportText => result.Text;
+    private Panel? side;
+    private RichTextBox? markdown;
+    private System.Windows.Forms.Timer? refreshPreview;
+
+    private void CloseSide()
+    {
+        refreshPreview?.Dispose();
+        refreshPreview = null;
+        markdown = null;
+        side?.Dispose();
+        side = null;
+    }
+
+    private void ShowSide(RichTextBox view, string title, Action close)
+    {
+        var pane = side = new Panel { Dock = DockStyle.Right, AccessibleName = title };
+        void ResizePane(object? sender, EventArgs args) => pane.Width = canvas.ClientSize.Width / 2;
+        ResizePane(null, EventArgs.Empty);
+        canvas.Resize += ResizePane;
+        pane.Disposed += (_, _) => canvas.Resize -= ResizePane;
+        var header = new Panel { Dock = DockStyle.Top, Height = Math.Max(34, Font.Height * 2) };
+        var button = new IconButton("\uE711", title + "を閉じる") { Dock = DockStyle.Right };
+        button.Click += (_, _) => close();
+        header.Controls.Add(new Label { Text = "  " + title, Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false });
+        header.Controls.Add(button);
+        pane.Controls.Add(view);
+        pane.Controls.Add(header);
+        canvas.Controls.Add(pane);
+        pane.SendToBack();
+        WindowAppearance.ApplyPalette(pane, Host is { DarkMode: true });
+    }
+
     internal void ShowMarkdown()
     {
+        if (markdown is not null) { CloseSide(); result.Focus(); return; }
+        if (difference is not null) ShowDiff();
+        CloseRevisions();
         RecordPendingManualEdit();
-        using var preview = new MarkdownPreview(result.Text, FindForm() is PreviewForm { DarkMode: true });
-        preview.ShowDialog(this);
+        var view = markdown = new RichTextBox { Dock = DockStyle.Fill, DetectUrls = false,
+            AccessibleName = "Markdownの整形表示", ReadOnly = true };
+        ShowSide(view, "Markdownプレビュー", ShowMarkdown);
+        var timer = refreshPreview = new System.Windows.Forms.Timer { Interval = 350 };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (!view.IsDisposed) MarkdownPreview.Render(view, result.Text);
+        };
+        MarkdownPreview.Render(view, result.Text);
+        result.Focus();
     }
 
     internal bool HandleShortcut(Keys keys)
     {
+        if (keys == Keys.Escape && markdown is not null && findBar is null) { ShowMarkdown(); return true; }
         if (keys == (Keys.Control | Keys.Shift | Keys.H) && (revisionPane is not null || versions.Enabled))
         {
             ShowVersions();
@@ -578,11 +629,10 @@ internal sealed partial class TextItemView : UserControl
     {
         if (difference is not null)
         {
-            difference.Dispose();
+            CloseSide();
             difference = null;
             comparison = "";
-            if (numbers is not null) numbers.Visible = true;
-            result.Visible = true;
+            result.ReadOnly = false;
             edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = true;
             compare.SetDescription("差分を表示 (Ctrl+Shift+D)");
             status.Text = "";
@@ -638,7 +688,8 @@ internal sealed partial class TextItemView : UserControl
                     highlights.Add((start, display.Length - start, color));
             }
         }
-        canvas.Controls.Add(text);
+        CloseSide();
+        ShowSide(text, label + "との差分", () => ShowDiff());
         WindowAppearance.ApplyPalette(text, dark);
         text.Text = display.ToString();
         foreach (var (start, length, color) in highlights)
@@ -654,10 +705,8 @@ internal sealed partial class TextItemView : UserControl
             text.SelectionColor = Color.White;
         }
         comparison = baseline ?? original;
-        if (numbers is not null) numbers.Visible = false;
         difference = text;
-        result.Visible = false;
-        text.BringToFront();
+        result.ReadOnly = true;
         edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = false;
         undo.Enabled = redo.Enabled = versions.Enabled = false;
         compare.SetDescription("本文に戻る (Esc)");
