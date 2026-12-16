@@ -66,7 +66,8 @@ internal sealed partial class PreviewForm
         var name = QuickDialog.Input(this, "タブ名を変更", page.Text);
         if (string.IsNullOrWhiteSpace(name) || page.IsDisposed)
             return;
-        page.ToolTipText = page.Text = name.Trim()[..Math.Min(name.Trim().Length, 100)];
+        page.Text = name.Trim()[..Math.Min(name.Trim().Length, 100)];
+        UpdateFileStatus();
         ScheduleWorkspaceSave();
     }
 
@@ -77,7 +78,7 @@ internal sealed partial class PreviewForm
         if (Temporary(page)) return;
         var view = page.Controls.Count > 0 ? page.Controls[0] : null;
         if (view is TextItemView text)
-            closed.Add((text.CaptureWorkspaceItem(page.Text), null));
+            closed.Add((CaptureFileState(page, text.CaptureWorkspaceItem(page.Text)), null));
         else if (view is ImageItemView image)
         {
             // Reuse the saved PNG. Transfer ownership of at most one unsaved bitmap.
@@ -91,11 +92,11 @@ internal sealed partial class PreviewForm
                 }
                 image.KeepPixels = true;
             }
-            closed.Add((new WorkspaceItem(page.Text, null, "", "", false, image.Id),
+            closed.Add((CaptureFileState(page, new WorkspaceItem(page.Text, null, "", "", false, image.Id)),
                 image.KeepPixels ? image.Image : null));
         }
         else if (page.Tag is WorkspaceItem item)
-            closed.Add((item with { Title = page.Text }, null));
+            closed.Add((CaptureFileState(page, item with { Title = page.Text }), null));
         if (closed.Count > 5)
         {
             closed[0].Pixels?.Dispose();

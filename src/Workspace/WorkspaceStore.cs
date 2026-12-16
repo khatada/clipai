@@ -6,7 +6,13 @@ internal sealed record AiVersion(int Number, string Text, string? Instruction = 
 
 internal sealed record WorkspaceItem(
     string Title, string? Source, string Instruction, string Result, bool HasResult, Guid? ImageId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AiVersion[]? AiVersions = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AiVersion[]? AiVersions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FilePath = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FileEncoding = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FileNewLine = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] long FileLastWriteUtc = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] long FileLength = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool FileDirty = false);
 
 internal sealed record WorkspaceSnapshot(
     int SelectedIndex, int NextItemNumber, List<WorkspaceItem> Items,

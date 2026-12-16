@@ -77,6 +77,7 @@ internal sealed partial class PreviewForm : Form
         {
             MaterializeText();
             RefreshToolbar();
+            UpdateFileStatus();
             ScheduleWorkspaceSave();
             await LoadSelectedImageAsync();
         };
@@ -113,7 +114,9 @@ internal sealed partial class PreviewForm : Form
         if (tabs.SelectedTab?.Controls.OfType<ImageItemView>().FirstOrDefault() is { } picture &&
             picture.ImageKey(keyData))
             return true;
-        if (keyData == (Keys.Control | Keys.S)) { SaveTabAs(); return true; }
+        if (keyData == (Keys.Control | Keys.O)) { OpenFiles(); return true; }
+        if (keyData == (Keys.Control | Keys.S)) { SaveTab(); return true; }
+        if (keyData == (Keys.Control | Keys.Shift | Keys.S)) { SaveTabAs(); return true; }
         if (keyData == (Keys.Control | Keys.W) && tabs.SelectedIndex >= 0)
         {
             CloseTab(tabs.SelectedIndex);
@@ -137,12 +140,13 @@ internal sealed partial class PreviewForm : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    private void CloseTab(int index)
+    internal void CloseTab(int index)
     {
         var tab = tabs.TabPages[index];
-        if (pinned.Contains(tab) || floating.ContainsKey(tab)) return;
+        if (pinned.Contains(tab) || floating.ContainsKey(tab) || !ConfirmCloseFile(tab)) return;
         marked.Remove(tab);
         Remember(tab);
+        fileStates.Remove(tab);
         tabs.TabPages.RemoveAt(index);
         RefreshToolbar();
         tab.Dispose();
@@ -290,7 +294,7 @@ internal sealed partial class PreviewForm : Form
             TextItemView => "T",
             _ => "▧"
         } : page.Tag is WorkspaceItem { ImageId: null } ? "T" : "▧";
-        TextRenderer.DrawText(e.Graphics, $"{(marked.Contains(page) ? "✓" : "")}{(pinned.Contains(page) ? "◆" : "")}{(Temporary(page) ? "一時 " : "")}{marker}  {page.Text}", tabs.Font, caption, tabs.ForeColor, flags);
+        TextRenderer.DrawText(e.Graphics, $"{(IsFileDirty(page) ? "● " : "")}{(marked.Contains(page) ? "✓" : "")}{(pinned.Contains(page) ? "◆" : "")}{(Temporary(page) ? "一時 " : "")}{marker}  {page.Text}", tabs.Font, caption, tabs.ForeColor, flags);
         TextRenderer.DrawText(e.Graphics, "×", tabs.Font, close, tabs.ForeColor,
             flags | TextFormatFlags.HorizontalCenter);
         if ((e.State & DrawItemState.Focus) != 0)
@@ -388,7 +392,7 @@ internal sealed partial class PreviewForm : Form
             ConnectOcr(origin, output);
         }, id) { OwnerWindow = this };
 
-    private void AddItem(string label, Control view, bool select = true, bool temporary = false)
+    private void AddItem(string label, Control view, bool select = true, bool temporary = false, bool dirty = true)
     {
         var name = view switch
         {
@@ -397,7 +401,7 @@ internal sealed partial class PreviewForm : Form
             _ => ""
         };
         var number = nextItemNumber++;
-        AttachItem(temporary ? "一時" : name.Length == 0 ? $"{label} {number}" : name, view, select: select, temporary: temporary);
+        AttachItem(temporary ? "一時" : name.Length == 0 ? $"{label} {number}" : name, view, select: select, temporary: temporary, dirty: dirty);
         if (select && tabs.SelectedTab is { } page && previousWindow != IntPtr.Zero &&
             GetWindowThreadProcessId(previousWindow, out var pid) != 0 && pid != Environment.ProcessId)
             origins[page] = (previousWindow, pid);
@@ -406,7 +410,8 @@ internal sealed partial class PreviewForm : Form
         ScheduleWorkspaceSave();
     }
 
-    private void AttachItem(string title, Control? view, WorkspaceItem? deferredImage = null, bool select = true, bool temporary = false)
+    private void AttachItem(string title, Control? view, WorkspaceItem? deferredImage = null, bool select = true,
+        bool temporary = false, bool dirty = true)
     {
         if (view is TextItemView textView)
         {
@@ -418,6 +423,9 @@ internal sealed partial class PreviewForm : Form
         }
         if (view is ImageItemView image) image.IsTemporary = temporary;
         var item = new TabPage(title) { Name = temporary ? "private" : "", ToolTipText = title, Tag = deferredImage };
+        RegisterFileState(item, deferredImage, dirty);
+        if (view is TextItemView body)
+            body.BodyChanged += () => MarkFileDirty(item);
         if (view is not null)
             item.Controls.Add(view);
         item.UseVisualStyleBackColor = !DarkMode;
@@ -427,6 +435,7 @@ internal sealed partial class PreviewForm : Form
             tabs.SelectedTab = item;
         RefreshToolbar();
         status.Text = "";
+        if (select) UpdateFileStatus();
     }
 
     private void MaterializeText()
@@ -439,6 +448,7 @@ internal sealed partial class PreviewForm : Form
         view.ApplyEditorOptions(appearance, true);
         view.SetSavedInstruction(appearance.SavedInstruction);
         view.WorkspaceChanged += ScheduleWorkspaceSave;
+        view.BodyChanged += () => MarkFileDirty(page);
         page.Controls.Add(view);
         page.Tag = null;
         WindowAppearance.ApplyPalette(view, DarkMode);
@@ -464,7 +474,7 @@ internal sealed partial class PreviewForm : Form
                 savedImages = snapshot.Items.Select(item => item.ImageId).OfType<Guid>().ToHashSet();
                 nextItemNumber = snapshot.NextItemNumber;
                 foreach (var item in snapshot.Items)
-                    AttachItem(item.Title, null, item, select: false);
+                    AttachItem(item.Title, null, item, select: false, dirty: item.FileDirty);
 
                 if (tabs.TabCount > 0)
                     tabs.SelectedIndex = Math.Clamp(snapshot.SelectedIndex, 0, tabs.TabCount - 1);
@@ -630,12 +640,12 @@ internal sealed partial class PreviewForm : Form
                     // The writer owns these copies. The live image can still be painted or closed.
                     if (!savedImages.Contains(image.Id))
                         images.Add((image.Id, (Image)image.Image.Clone()));
-                    items.Add(new WorkspaceItem(tab.Text, null, "", "", false, image.Id));
+                    items.Add(CaptureFileState(tab, new WorkspaceItem(tab.Text, null, "", "", false, image.Id)));
                 }
                 else if (view is TextItemView text)
-                    items.Add(text.CaptureWorkspaceItem(tab.Text));
+                    items.Add(CaptureFileState(tab, text.CaptureWorkspaceItem(tab.Text)));
                 else if (tab.Tag is WorkspaceItem deferredImage)
-                    items.Add(deferredImage with { Title = tab.Text });
+                    items.Add(CaptureFileState(tab, deferredImage with { Title = tab.Text }));
             }
         }
         catch (Exception ex) when (ex is ExternalException or ArgumentException)

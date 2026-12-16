@@ -89,6 +89,7 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
     public const string FileName = "settings.ini";
     public LlmSettings Llm { get; init; } = new();
     public string SavedInstruction { get; init; } = "";
+    public string RecentFiles { get; init; } = "";
 
     public static AppSettings? Load(string path)
     {
@@ -135,6 +136,9 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
             SavedInstruction = string.Join(Environment.NewLine, values.GetValueOrDefault("Editing.SavedInstruction", "")
                 .Split('\n').Concat(values.Where(pair => pair.Key.StartsWith("Editing.Preset", StringComparison.OrdinalIgnoreCase))
                     .Select(pair => pair.Value)).Where(line => line.Length > 0)),
+            RecentFiles = string.Join("\n", values.Where(pair => pair.Key.StartsWith("Files.Recent", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(pair => pair.Value)
+                .Where(File.Exists).Take(10)),
             Llm = new LlmSettings(provider, values.GetValueOrDefault("LLM.Url", ""),
                 values.GetValueOrDefault("LLM.Model", ""), key)
             {
@@ -148,6 +152,9 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var key = Llm.ApiKey.Length == 0 ? "" : Convert.ToBase64String(ProtectedData.Protect(
             Encoding.UTF8.GetBytes(Llm.ApiKey), optionalEntropy: null, DataProtectionScope.CurrentUser));
+        var recentFiles = string.Join("\n", RecentFiles.ReplaceLineEndings("\n")
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Take(10).Select((file, index) => $"Recent{index}={file.ReplaceLineEndings(" ")}"));
         var contents = $"""
             [Appearance]
             Position={Position}
@@ -161,6 +168,9 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
             Url={Llm.Url}
             Model={Llm.Model}
             ApiKeyProtected={key}
+
+            [Files]
+            {recentFiles}
 
             [Editing]
             BodyFont={BodyFont}

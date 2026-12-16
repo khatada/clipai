@@ -37,6 +37,7 @@ internal sealed partial class TextItemView : UserControl
     private bool pendingManualEdit;
 
     public event Action? WorkspaceChanged;
+    public event Action? BodyChanged;
     internal FlowLayoutPanel ActionBar { get; } = new()
     {
         AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(8, 0, 0, 0)
@@ -193,6 +194,7 @@ internal sealed partial class TextItemView : UserControl
         {
             if (refreshPreview is { } timer) { timer.Stop(); timer.Start(); }
             if (review is not null) ClearReview();
+            BodyChanged?.Invoke();
             if (result.IsHandleCreated) UpdateCount(result.SelectionLength);
             if (restoringResult || pendingManualEdit)
                 return;
@@ -246,6 +248,11 @@ internal sealed partial class TextItemView : UserControl
         catch (ArgumentException ex)
         {
             status.Text = ex.Message;
+            return;
+        }
+        if (Host is { } host && !host.ConfirmLargeAiSend(scope.Input.Length))
+        {
+            status.Text = "AI送信を中止しました";
             return;
         }
 
@@ -492,6 +499,15 @@ internal sealed partial class TextItemView : UserControl
     }
 
     internal string ExportText => result.Text;
+
+    internal void ReplaceFromFile(string text)
+    {
+        RecordPendingManualEdit();
+        history.Record(new TextEditState(text, true));
+        RestoreResult(0, 0);
+        UpdateResultActions();
+        WorkspaceChanged?.Invoke();
+    }
     private Panel? reviewPane;
     private RichTextBox? markdown;
     private System.Windows.Forms.Timer? refreshPreview;

@@ -117,7 +117,7 @@ internal sealed partial class PreviewForm
     private void NewDraft()
     {
         var view = new TextItemView("", editText);
-        AddItem("無題", view);
+        AddItem("無題", view, dirty: false);
         view.FocusBody();
     }
 
@@ -135,7 +135,7 @@ internal sealed partial class PreviewForm
         ScheduleWorkspaceSave();
     }
 
-    internal async Task ImportFileAsync(string path)
+    internal async Task ImportFileAsync(string path, bool associate = false)
     {
         try
         {
@@ -146,8 +146,10 @@ internal sealed partial class PreviewForm
                 status.Text = "未対応のファイル形式です";
                 return;
             }
-            if (new FileInfo(path).Length > (image ? 32 : 4) * 1024 * 1024)
-                throw new InvalidDataException();
+
+            var info = new FileInfo(path);
+            if (info.Length > (image ? MaxImageFileBytes : MaxTextFileBytes))
+                throw new InvalidDataException(image ? "画像は32 MiBまで開けます" : "テキストは4 MiBまで開けます");
             var title = Path.GetFileName(path);
             if (image)
             {
@@ -155,7 +157,7 @@ internal sealed partial class PreviewForm
                 {
                     using var source = Image.FromFile(path);
                     if ((long)source.Width * source.Height > 32_000_000)
-                        throw new InvalidDataException();
+                        throw new InvalidDataException("画像は3,200万画素まで開けます");
                     return new Bitmap(source);
                 });
                 var adopted = false;
@@ -164,7 +166,13 @@ internal sealed partial class PreviewForm
                     if (!IsDisposed)
                         await InvokeAsync(() =>
                         {
-                            AttachItem(title, CreateImageView(bitmap));
+                            var view = CreateImageView(bitmap);
+                            AttachItem(title, view, dirty: !associate);
+                            if (associate && tabs.SelectedTab is { } page)
+                            {
+                                BindFile(page, path, "image", "", false);
+                                AddRecent(path);
+                            }
                             adopted = true;
                             ScheduleWorkspaceSave();
                         });
@@ -173,12 +181,16 @@ internal sealed partial class PreviewForm
             }
             else
             {
-                var body = await File.ReadAllTextAsync(path, new UTF8Encoding(false, true));
+                var data = await ReadTextFileAsync(path);
                 if (IsDisposed) return;
-                if (body.Contains('\0')) throw new InvalidDataException();
                 await InvokeAsync(() =>
                 {
-                    AttachItem(title, new TextItemView(body, editText));
+                    AttachItem(title, new TextItemView(data.Text, editText), dirty: !associate);
+                    if (associate && tabs.SelectedTab is { } page)
+                    {
+                        BindFile(page, path, data.EncodingName, data.NewLine, false);
+                        AddRecent(path);
+                    }
                     ScheduleWorkspaceSave();
                 });
             }
@@ -187,7 +199,11 @@ internal sealed partial class PreviewForm
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or
             ArgumentException or OutOfMemoryException or System.Runtime.InteropServices.ExternalException or NotSupportedException)
         {
-            if (!IsDisposed) await InvokeAsync(() => { status.Text = $"ファイルを開けません（{ex.GetType().Name}）。サイズ・文字コード・形式を確認してください"; });
+            if (!IsDisposed) await InvokeAsync(() =>
+            {
+                status.Text = ex is InvalidDataException && !string.IsNullOrWhiteSpace(ex.Message)
+                    ? ex.Message : $"ファイルを開けません（{ex.GetType().Name}）。サイズ・文字コード・形式を確認してください";
+            });
         }
     }
 
