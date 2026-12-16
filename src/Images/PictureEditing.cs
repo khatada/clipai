@@ -14,6 +14,25 @@ internal sealed partial class ImageItemView
 
     internal void SetCompact(bool value) => feedback.Visible = !value;
 
+    internal void ReplaceFromFile(Image replacement)
+    {
+        if (Processing) { replacement.Dispose(); return; }
+        var old = Image;
+        var oldSource = source;
+        Image = replacement;
+        source = null;
+        strokes.Clear();
+        cursor = 0;
+        Id = Guid.NewGuid();
+        preview.Image = Image;
+        preview.ResetSelection();
+        preview.ZoomAt(Point.Empty, 0);
+        OwnerWindow?.PictureChanged(this, old);
+        if (oldSource is not null && !ReferenceEquals(oldSource, old)) oldSource.Dispose();
+        old.Dispose();
+        feedback.Text = "ファイルを再読み込みしました";
+    }
+
     internal void Annotate(string kind)
     {
         if (Processing || preview.InvalidSelection || preview.RegionPixels.IsEmpty)
