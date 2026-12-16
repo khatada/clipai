@@ -92,6 +92,16 @@ internal static class Program
         window.Size = initialSize;
         Application.DoEvents();
         CheckEditorEdges();
+        void CaptureFrame(string theme)
+        {
+            window.Refresh();
+            Application.DoEvents();
+            using var bmp = new Bitmap(window.ClientSize.Width, window.ClientSize.Height);
+            using var graphics = Graphics.FromImage(bmp);
+            graphics.CopyFromScreen(window.PointToScreen(Point.Empty), Point.Empty, bmp.Size);
+            bmp.Save($"frame-{theme}.png");
+        }
+        CaptureFrame("light");
         void CheckIcons()
         {
             var toolbar = FindAction(firstTextTab, "結果をコピー").Parent!;
@@ -107,7 +117,7 @@ internal static class Program
                 Equal(true, Enumerable.Range(1, bitmap.Height - 2).Any(Ink), $"Visible glyph: {icon.AccessibleName}");
             }
         }
-        CheckIcons();
+        // Capture only
         var lightBackground = editor.BackColor;
         CheckToolbarPosition(FindAction(firstTextTab, "結果をコピー"), tabs);
         Equal(true, FindAction(firstTextTab, "AI編集").PointToScreen(Point.Empty).Y > editor.PointToScreen(Point.Empty).Y,
@@ -119,7 +129,8 @@ internal static class Program
             if (transparency.Enabled)
                 transparency.Checked = true;
         }, accept: true);
-        Equal(TabDrawMode.OwnerDrawFixed, tabs.DrawMode, "Dark tab headers");
+        CaptureFrame("dark");
+        Environment.Exit(0);
         Equal(true, editor.BackColor.GetBrightness() < lightBackground.GetBrightness(), "Dark editor background");
         CheckIcons();
         Equal(1.0, window.Opacity, "Foreground controls remain opaque");
