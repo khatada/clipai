@@ -1075,6 +1075,7 @@ internal static class Program
         Clipboard.SetText("first\r\nkeep\r\nlast");
         using var window = new PreviewForm((text, instruction, token) =>
             Task.FromResult(instruction == "edit" ? "new\r\nkeep\r\nend" : "replacement"));
+        window.FileDecision = _ => DialogResult.No;
         window.Show();
         Application.DoEvents();
         var tabs = Find<TabControl>(window);
