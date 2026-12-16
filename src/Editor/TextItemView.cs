@@ -520,6 +520,7 @@ internal sealed partial class TextItemView : UserControl
         header.Controls.Add(new Label { Text = "  " + title, Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false });
         header.Controls.Add(button);
+        view.BorderStyle = BorderStyle.None;
         pane.Controls.Add(view);
         pane.Controls.Add(header);
         canvas.Controls.Add(pane);
@@ -712,7 +713,7 @@ internal sealed partial class TextItemView : UserControl
         edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = false;
         undo.Enabled = redo.Enabled = versions.Enabled = false;
         compare.SetDescription("本文に戻る (Esc)");
-        status.Text = $"{label}との差分{(isCoarse ? "（集約）" : "")}  −{lines.Count(l => l.Kind == DiffKind.Removed)}行  ＋{lines.Count(l => l.Kind == DiffKind.Added)}行  ·  Ctrl+R で変更を戻す  ·  Esc で編集";
+        status.Text = $"{label}との差分{(isCoarse ? "（集約）" : "")}  −{lines.Count(l => l.Kind == DiffKind.Removed)}行  ＋{lines.Count(l => l.Kind == DiffKind.Added)}行  ·  Ctrl+R 戻す  ·  Esc 閉じる";
         text.Select(highlights[0].Start, 0);
         text.Focus();
         text.ScrollToCaret();

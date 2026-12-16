@@ -343,6 +343,7 @@ internal static class Program
         var formatted = Find<RichTextBox>(tab);
         Equal(true, editor.Visible && !editor.ReadOnly && formatted.PointToScreen(Point.Empty).X >=
             editor.PointToScreen(new Point(editor.Width, 0)).X, "Preview to right of editable source");
+        Equal(BorderStyle.None, formatted.BorderStyle, "No white border around preview");
         Equal(true, formatted.ReadOnly, "Markdown preview is read-only");
         Equal(false, formatted.DetectUrls, "Preview cannot activate links");
         var heading = formatted.Text.IndexOf("見出し", StringComparison.Ordinal);
@@ -369,10 +370,20 @@ internal static class Program
         var dir = Directory.CreateTempSubdirectory();
         try
         {
+            var ini = Path.Combine(dir.FullName, "settings.ini");
+            new AppSettings(DarkMode: true) { Scheme = "Monokai" }.Save(ini);
+            Equal("Monokai", AppSettings.Load(ini)!.Scheme, "Restore palette from INI");
             var path = Path.Combine(dir.FullName, "draft.md");
             File.WriteAllText(path, "previous");
             PreviewForm.ExportFile(path, "# 日本語\r\n😀", null);
             Equal("# 日本語\r\n😀", File.ReadAllText(path), "Save Markdown without formatting marks added");
+            try
+            {
+                PreviewForm.ExportFile(path, "\ud800", null);
+                throw new Exception("Invalid UTF-16 should not overwrite an existing file");
+            }
+            catch (System.Text.EncoderFallbackException) { }
+            Equal("# 日本語\r\n😀", File.ReadAllText(path), "Failed export preserves previous file");
             using var image = new Bitmap(17, 13);
             image.SetPixel(3, 4, Color.DarkOrange);
             path = Path.Combine(dir.FullName, "image.png");

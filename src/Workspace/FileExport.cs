@@ -29,10 +29,12 @@ internal sealed partial class PreviewForm
     internal static void ExportFile(string path, string? text, Image? image)
     {
         var temp = Path.Combine(Path.GetDirectoryName(path)!, Path.GetRandomFileName());
-        using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        var created = false;
+        try
         {
-            try
+            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
+                created = true;
                 if (image is not null) image.Save(file, ImageFormat.Png);
                 else
                 {
@@ -40,14 +42,9 @@ internal sealed partial class PreviewForm
                     writer.Write(text);
                 }
             }
-            catch
-            {
-                file.Dispose();
-                File.Delete(temp);
-                throw;
-            }
+            File.Move(temp, path, true);
+            created = false;
         }
-        try { File.Move(temp, path, true); }
-        finally { File.Delete(temp); }
+        finally { if (created) File.Delete(temp); }
     }
 }
