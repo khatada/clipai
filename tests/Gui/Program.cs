@@ -813,7 +813,7 @@ internal static class Program
                 }));
                 window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Q);
                 WaitForUi(() => quickInstruction == "箇条書きに整える");
-                Equal("クイック指示の原文", Find<TextItemView>(tabs.SelectedTab!).SourceText, "Quick AI uses imported clipboard text");
+                Equal("クイック指示の原文", Find<TextItemView>(tabs.SelectedTab!).CaptureWorkspaceItem("").Source, "Quick AI uses imported clipboard text");
                 window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Q);
                 Equal(previousSize, window.Size, "Exit quick instruction mode");
                 window.Size = new Size(760, 450);
