@@ -37,6 +37,7 @@ internal static class Program
         }
 
         CheckClaudeCode();
+        CheckGemini();
         Clipboard.SetText("元の文章");
         var requests = new List<string>();
         var delayedText = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -764,6 +765,61 @@ internal static class Program
         }
         Console.WriteLine("{\"type\":\"system\"}");
         Console.WriteLine(JsonSerializer.Serialize(new { type = "result", subtype = "success", is_error = false, result = answer }));
+    }
+
+    private static void CheckGemini()
+    {
+        using var dialog = new SettingsDialog(new AppSettings { Llm = new LlmSettings(ApiKey: "other") }, () => "");
+        dialog.Show();
+        Find<ComboBox>(dialog, box => box.Items.Contains("Gemini 3.8 Flash")).SelectedItem = "Gemini 3.8 Flash";
+        Find<TextBox>(dialog, box => box.AccessibleName == "APIキー").Text = "fixture";
+        dialog.AcceptButton!.PerformClick();
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var ini = Path.Combine(folder.FullName, "settings.ini");
+            dialog.SelectedSettings.Save(ini);
+            var settings = AppSettings.Load(ini)!.Llm;
+            Equal(new LlmSettings(LlmProvider.Gemini, ApiKey: "fixture"), settings, "Gemini settings");
+            Equal("", settings.ResolveApiKey(new Uri("https://example.invalid/")), "Do not forward Gemini key");
+            using var client = new HttpClient(new GeminiHandler());
+            string Run(bool question = false) => PatchAgent.EditAsync("原文", "校正", settings, default, client, question).GetAwaiter().GetResult();
+            Equal("修正", Run(), "Gemini patch");
+            Equal("回答", Run(true), "Gemini question");
+            Equal("画像", ScreenshotOcr.ReadAsync([1, 2, 3], settings, default, client).GetAwaiter().GetResult(), "Gemini OCR");
+            try { Run(); }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("途中")) { return; }
+            throw new Exception("Partial Gemini patch must not apply");
+        }
+        finally { folder.Delete(true); }
+    }
+
+    private sealed class GeminiHandler : HttpMessageHandler
+    {
+        private int calls;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Equal("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+                request.RequestUri!.AbsoluteUri, "Gemini endpoint");
+            Equal("fixture", request.Headers.GetValues("x-goog-api-key").Single(), "Google key");
+            using var data = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token).ConfigureAwait(false));
+            var parts = data.RootElement.GetProperty("contents")[0].GetProperty("parts");
+            calls++;
+            if (calls == 3)
+                Equal("AQID", parts[1].GetProperty("inlineData").GetProperty("data").GetString(), "Inline PNG bytes");
+            else
+            {
+                using var input = JsonDocument.Parse(parts[0].GetProperty("text").GetString()!);
+                Equal("原文", input.RootElement.GetProperty("text").GetString(), "Original text");
+            }
+            var text = calls switch { 2 => "回答", 3 => "画像", _ => "@@\n-原文\n+修正" };
+            var content = new { parts = new object[] { new { thought = true, text = "skip" }, new { text } } };
+            var candidate = new { finishReason = calls == 4 ? "MAX_TOKENS" : "STOP", content };
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { candidates = new[] { candidate } }))
+            };
+        }
     }
 
     private static void CheckClaudeCode()

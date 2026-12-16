@@ -1,13 +1,15 @@
 using System.Security.Cryptography;
 using System.Text;
 
-internal enum LlmProvider { OpenAI, OpenRouter, Compatible }
+internal enum LlmProvider { OpenAI, OpenRouter, Compatible, Gemini }
 
 internal sealed record LlmSettings(
     LlmProvider Provider = LlmProvider.OpenAI, string Url = "", string Model = "", string ApiKey = "")
 {
     public bool UseClaudeCode { get; init; }
 
+    private const string GeminiModel = "gemini-3.8-flash";
+    private const string GeminiUrl = "https://generativelanguage.googleapis.com/v1beta/models/" + GeminiModel + ":generateContent";
     private const string OpenAiUrl = "https://api.openai.com/v1/responses";
     private const string OpenRouterUrl = "https://openrouter.ai/api/v1/responses";
 
@@ -15,6 +17,7 @@ internal sealed record LlmSettings(
     {
         LlmProvider.OpenAI => OpenAiUrl,
         LlmProvider.OpenRouter => OpenRouterUrl,
+        LlmProvider.Gemini => GeminiUrl,
         _ => ""
     };
 
@@ -22,6 +25,7 @@ internal sealed record LlmSettings(
     {
         LlmProvider.OpenAI => Environment.GetEnvironmentVariable("OPENAI_MODEL") ?? "gpt-6-luna",
         LlmProvider.OpenRouter => "openai/gpt-5.2",
+        LlmProvider.Gemini => GeminiModel,
         _ => ""
     };
 
@@ -29,6 +33,7 @@ internal sealed record LlmSettings(
 
     public Uri ResolveUrl()
     {
+        if (Provider == LlmProvider.Gemini) return new Uri(GeminiUrl);
         if (!Uri.TryCreate(Url.Length == 0 ? DefaultUrl : Url, UriKind.Absolute, out var uri) ||
             uri.Host.Length == 0 || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 ||
             (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)))
@@ -38,6 +43,8 @@ internal sealed record LlmSettings(
 
     public string ResolveApiKey(Uri url)
     {
+        if (Provider == LlmProvider.Gemini)
+            return url == new Uri(GeminiUrl) ? (ApiKey.Length > 0 ? ApiKey : Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? "") : "";
         if (ApiKey.Length > 0)
             return ApiKey;
 

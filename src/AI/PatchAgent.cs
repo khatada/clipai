@@ -24,6 +24,10 @@ internal static class PatchAgent
         var model = settings.Model.Length == 0 ? settings.DefaultModel : settings.Model;
         if (string.IsNullOrWhiteSpace(model))
             throw new InvalidOperationException("設定画面でモデル名を入力してください。");
+        if (settings.Provider == LlmProvider.Gemini)
+            return await DirectEdit.EditAsync(original, instruction, question, (system, input) =>
+                Gemini.SendAsync(client ?? Client, url, key, system, input, null, cancellationToken)).ConfigureAwait(false);
+
         const string instructions = """
             Edit the virtual document clipboard.txt according to the user's instruction.
             If the document is empty, generate the requested text by inserting new lines in the empty file.

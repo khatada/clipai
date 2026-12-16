@@ -50,7 +50,7 @@ internal sealed class SettingsDialog : Form
         dark.Checked = current.DarkMode;
         transparent.Checked = current.TransparentBackground;
         transparent.Enabled = WindowAppearance.SupportsBackdrop;
-        provider.Items.AddRange(["OpenAI", "OpenRouter", "OpenAI互換（Responses）", "Claude Code（CLI）"]);
+        provider.Items.AddRange(["OpenAI", "OpenRouter", "OpenAI互換（Responses）", "Gemini 3.8 Flash", "Claude Code（CLI）"]);
         int claudeIndex = provider.Items.Count - 1;
         bool UseCli() => provider.SelectedIndex == claudeIndex;
         provider.SelectedIndex = current.Llm.UseClaudeCode ? claudeIndex : (int)current.Llm.Provider;
@@ -141,7 +141,7 @@ internal sealed class SettingsDialog : Form
         LlmSettings Input() => new((LlmProvider)provider.SelectedIndex, url.Text.Trim(), model.Text.Trim());
         void RefreshHints()
         {
-            url.Enabled = model.Enabled = !UseCli();
+            url.Enabled = model.Enabled = !UseCli() && provider.SelectedIndex != (int)LlmProvider.Gemini;
             apiKey.Enabled = !UseCli() && !clearKey.Checked;
             clearKey.Visible = !UseCli() && current.Llm.ApiKey.Length > 0;
             if (UseCli())

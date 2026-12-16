@@ -29,6 +29,13 @@ internal static class ScreenshotOcr
         if (string.IsNullOrWhiteSpace(key) && settings.Provider != LlmProvider.Compatible)
             throw new InvalidOperationException("設定画面でLLMプロバイダのAPIキーを入力してください。");
 
+        if (settings.Provider == LlmProvider.Gemini)
+        {
+            var answer = await Gemini.SendAsync(client ?? Client, endpoint, key, prompt + " If blank, return exactly NO_TEXT.",
+                "Transcribe this image.", png, token).ConfigureAwait(false);
+            return answer.Trim() == "NO_TEXT" ? "" : answer;
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
         if (key.Length > 0)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);

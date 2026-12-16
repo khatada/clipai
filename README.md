@@ -109,6 +109,12 @@ TransparentBackground=false
 
 ## AI接続
 
+### Gemini 3.8 Flash
+
+**設定 → AI → LLMプロバイダ → Gemini 3.8 Flash** を選び、[Google AI Studio](https://aistudio.google.com/apikey) のAPIキーを入力してOKを押します。空欄で保存済みキーがない場合は環境変数 `GEMINI_API_KEY` を使います。他社のHTTPプロバイダに切り替えて保存すると以前のキーは保持されません。
+
+校正・質問・画像OCRで [gemini-3.8-flash](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash) を共用します。送信先はGoogleの生成APIに固定しています。編集時はV4A差分を検証し、不一致なら1回だけ再依頼します。利用料金や制限はGoogle側の契約に従います。
+
 ### Claude Code（Windows）
 
 1. [Claude Code](https://code.claude.com/docs/en/overview) のWindows版を用意し、PowerShell で `claude --version` と `claude auth status` を確認します。未認証なら `claude auth login` でログインします。Claude Desktop だけでは使えません。
