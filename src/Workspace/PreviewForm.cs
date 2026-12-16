@@ -382,6 +382,12 @@ internal sealed partial class PreviewForm : Form
         }
     }
 
+    internal void PictureChanged(ImageItemView view, Image oldImage)
+    {
+        MarkImageDirty(view);
+        ScheduleWorkspaceSave();
+    }
+
     private ImageItemView CreateImageView(Image image, Guid? id = null) =>
         new(image, () => appearance.Llm, readImageText, (origin, text) =>
         {
@@ -392,7 +398,7 @@ internal sealed partial class PreviewForm : Form
             ConnectOcr(origin, output);
         }, id) { OwnerWindow = this };
 
-    private void AddItem(string label, Control view, bool select = true, bool temporary = false)
+    private void AddItem(string label, Control view, bool select = true, bool temporary = false, bool dirty = true)
     {
         var name = view switch
         {
@@ -401,7 +407,7 @@ internal sealed partial class PreviewForm : Form
             _ => ""
         };
         var number = nextItemNumber++;
-        AttachItem(temporary ? "一時" : name.Length == 0 ? $"{label} {number}" : name, view, select: select, temporary: temporary);
+        AttachItem(temporary ? "一時" : name.Length == 0 ? $"{label} {number}" : name, view, select: select, temporary: temporary, dirty: dirty);
         if (select && tabs.SelectedTab is { } page && previousWindow != IntPtr.Zero &&
             GetWindowThreadProcessId(previousWindow, out var pid) != 0 && pid != Environment.ProcessId)
             origins[page] = (previousWindow, pid);
