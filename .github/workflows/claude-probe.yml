@@ -1,0 +1,43 @@
+name: Claude integration probe
+on:
+  push:
+    branches: [preview/claude-67cdaad2a]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - shell: pwsh
+        env:
+          ANTHROPIC_BASE_URL: http://127.0.0.1:17389
+          ANTHROPIC_API_KEY: fake-offline-key
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+          PYTHONIOENCODING: utf-8
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP/cli" @anthropic-ai/claude-code@latest --no-audit --no-fund
+          $bin = Get-ChildItem "$env:RUNNER_TEMP/cli" -Recurse -File -Filter claude.exe | Select-Object -First 1
+          if (!$bin) { throw 'missing native CLI' }
+          $env:PATH = "$($bin.DirectoryName);$env:PATH"
+          claude.exe --version
+          $server = Start-Process python -ArgumentList '-u','mock.py' -PassThru -RedirectStandardOutput mock.log -RedirectStandardError mock.err
+          try {
+            dotnet run --project tests/Gui/ClipAi.GuiChecks.csproj -c Release
+            $code = $LASTEXITCODE
+          } finally {
+            Stop-Process -Id $server.Id -ErrorAction SilentlyContinue
+            Get-Content mock.log,mock.err
+          }
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: claude-settings
+          path: Claude-settings.png
