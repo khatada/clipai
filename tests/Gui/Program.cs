@@ -481,7 +481,7 @@ internal static class Program
             body.Text += "unsaved";
             window.FileDecision = _ => DialogResult.Cancel;
             var count = tabs.TabCount;
-            window.WorkspaceKey(Keys.Control | Keys.W);
+            window.CloseTab(tabs.SelectedIndex);
             Equal(count, tabs.TabCount, "Cancel keeps a dirty tab open");
             window.FileDecision = _ => DialogResult.No;
             window.WorkspaceKey(Keys.Control | Keys.W);
