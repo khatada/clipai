@@ -36,7 +36,7 @@ Ctrl+Shift+D で原文と比較します。− は削除した行、＋ は追�
 
 ## Windows向けの配布版
 
-[GitHub Releases](https://github.com/khatada/clipai/releases) から `ClipAI-win-x64.zip` をダウンロードし、展開します。Windows x64版には **.NET 10 Desktop Runtime** が含まれ、別途インストールする必要はありません。更新時は新しいフォルダにZIPの中身をすべて展開してください。展開した `ClipAi.exe` を起動し、AI編集を使う場合は **設定** でAPIキーを入力します。
+[GitHub Releases](https://github.com/khatada/clipai/releases) から `ClipAI-win-x64.zip` をダウンロードし、展開します。Windows x64版には **.NET 10 Desktop Runtime** が含まれ、別途インストールする必要はありません。更新時は新しいフォルダにZIPの中身をすべて展開してください。展開した `ClipAi.exe` を起動し、AI編集を使う場合は **設定 → AI** で接続方法を選びます。
 
 ## ソースから起動
 
@@ -87,7 +87,7 @@ Windowsでスクリーンショットを撮ってクリップボードに入れ�
 
 ### 画像の文字抽出
 
-画像タブの **AIで文字抽出** を押すと、テキスト編集と同じプロバイダ、URL、モデル、APIキーを使います。画像入力に対応するResponses APIのモデルが必要です。表示された送信先を確認し、**送信して文字抽出** を押したときだけ、開いている画像全体をその接続先に送ります。結果は新しいテキストタブで編集・コピーできます。元の画像タブも保持されます。
+画像タブの **AIで文字抽出** を押すと、テキスト編集と共通の接続設定を使います。画像入力に対応したモデルが必要です。表示された送信先を確認し、**送信して文字抽出** を押したときだけ、確認した範囲をその接続先に送ります。結果は新しいテキストタブで編集・コピーできます。元の画像タブも保持されます。
 
 ## 表示設定
 
@@ -108,6 +108,18 @@ TransparentBackground=false
 復元した結果は引き続き編集・コピーできます。Undo／Redoの履歴は起動し直すと、復元された結果を起点に新しく始まります。
 
 ## AI接続
+
+### Claude Code（Windows）
+
+1. [Claude Code](https://code.claude.com/docs/en/overview) のWindows版を用意し、PowerShell で `claude --version` と `claude auth status` を確認します。未認証なら `claude auth login` でログインします。Claude Desktop だけでは使えません。
+2. **設定 → AI → LLMプロバイダ → Claude Code（CLI）** を選択してOKを押します。ClipAI側でAPIキーは不要です。以前のHTTP設定は保持され、元のプロバイダを選ぶと再利用できます。
+3. 本文または選択範囲の校正、質問、送信確認後の画像OCRが同じCLIを使います。画像対応モデルを利用してください。
+
+実行時にPATHの絶対パス、次に `%USERPROFILE%\.local\bin` から `claude.exe` を探します。信頼できる公式バイナリが先にあることを `where.exe claude` で確認してください。CLIの認証・接続先・既定モデルと利用料金が適用されます。端末での推論は行いません。ClipAIは認証情報を取得しません。
+
+[非対話モード](https://code.claude.com/docs/en/cli-reference) で `--safe-mode`、ツール無効化、セッション保存無効化を指定します。本文・指示・PNGは標準入力で渡します。各呼び出しは90秒まで、差分が不正な場合は同じ対象で1回だけ再試行します。失敗時に別のプロバイダへ送信しません。古いCLIでオプションが認識されない場合は更新してください。
+
+### Responses API
 
 **設定** でLLMプロバイダ、API URL、モデル、APIキーを指定します。OpenAIとOpenRouterではURLとモデルの既定値があり、空欄でも使えます。OpenAI互換を選ぶ場合は、`apply_patch` に対応するResponses APIの完全なURLとモデル名を指定します。URLはHTTPS、またはループバックのHTTPを使えます。
 

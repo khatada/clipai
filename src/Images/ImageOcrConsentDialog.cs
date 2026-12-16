@@ -7,7 +7,7 @@ internal sealed class ImageOcrConsentDialog : Form
             SizeMode = PictureBoxSizeMode.CenterImage, AccessibleName = "送信画像の確認" });
     }
 
-    public ImageOcrConsentDialog(Uri endpoint, bool dark, string target = "いま開いている画像全体")
+    public ImageOcrConsentDialog(Uri? endpoint, bool dark, string target = "いま開いている画像全体")
     {
         Text = "画像の送信を確認";
         ClientSize = new Size(540, 190);
@@ -19,7 +19,7 @@ internal sealed class ImageOcrConsentDialog : Form
         {
             Dock = DockStyle.Fill,
             Padding = new Padding(12),
-            Text = $"文字抽出のため、{target}を次のLLM APIに送ります。\n\n{endpoint.GetLeftPart(UriPartial.Path)}\n\n送信する画像に機密情報が含まれていないか確認してください。"
+            Text = $"文字抽出のため、{target}を次の接続先に送ります。\n\n{endpoint?.GetLeftPart(UriPartial.Path) ?? "Claude Code（claude.exe の認証・接続先を使用）"}\n\n送信する画像に機密情報が含まれていないか確認してください。"
         };
         var send = new Button { Text = "送信して文字抽出", DialogResult = DialogResult.OK, AutoSize = true };
         var cancel = new Button { Text = "キャンセル", DialogResult = DialogResult.Cancel, AutoSize = true };

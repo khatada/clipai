@@ -6,6 +6,8 @@ internal enum LlmProvider { OpenAI, OpenRouter, Compatible }
 internal sealed record LlmSettings(
     LlmProvider Provider = LlmProvider.OpenAI, string Url = "", string Model = "", string ApiKey = "")
 {
+    public bool UseClaudeCode { get; init; }
+
     private const string OpenAiUrl = "https://api.openai.com/v1/responses";
     private const string OpenRouterUrl = "https://openrouter.ai/api/v1/responses";
 
@@ -115,6 +117,9 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
                     .Select(pair => pair.Value)).Where(line => line.Length > 0)),
             Llm = new LlmSettings(provider, values.GetValueOrDefault("LLM.Url", ""),
                 values.GetValueOrDefault("LLM.Model", ""), key)
+            {
+                UseClaudeCode = bool.TryParse(values.GetValueOrDefault("LLM.UseClaudeCode"), out var cli) && cli
+            }
         };
     }
 
@@ -130,6 +135,7 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
             TransparentBackground={TransparentBackground.ToString().ToLowerInvariant()}
 
             [LLM]
+            UseClaudeCode={Llm.UseClaudeCode}
             Provider={Llm.Provider}
             Url={Llm.Url}
             Model={Llm.Model}

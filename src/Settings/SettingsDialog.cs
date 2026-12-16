@@ -50,10 +50,12 @@ internal sealed class SettingsDialog : Form
         dark.Checked = current.DarkMode;
         transparent.Checked = current.TransparentBackground;
         transparent.Enabled = WindowAppearance.SupportsBackdrop;
-        provider.Items.AddRange(["OpenAI", "OpenRouter", "OpenAI互換（Responses）"]);
-        provider.SelectedIndex = (int)current.Llm.Provider;
-        url.Text = current.Llm.Url;
-        model.Text = current.Llm.Model;
+        provider.Items.AddRange(["OpenAI", "OpenRouter", "OpenAI互換（Responses）", "Claude Code（CLI）"]);
+        int claudeIndex = provider.Items.Count - 1;
+        bool UseCli() => provider.SelectedIndex == claudeIndex;
+        provider.SelectedIndex = current.Llm.UseClaudeCode ? claudeIndex : (int)current.Llm.Provider;
+        url.Text = UseCli() ? "" : current.Llm.Url;
+        model.Text = UseCli() ? "" : current.Llm.Model;
         savedInstruction.Text = current.SavedInstruction;
         clearKey.Visible = current.Llm.ApiKey.Length > 0;
 
@@ -139,6 +141,16 @@ internal sealed class SettingsDialog : Form
         LlmSettings Input() => new((LlmProvider)provider.SelectedIndex, url.Text.Trim(), model.Text.Trim());
         void RefreshHints()
         {
+            url.Enabled = model.Enabled = !UseCli();
+            apiKey.Enabled = !UseCli() && !clearKey.Checked;
+            clearKey.Visible = !UseCli() && current.Llm.ApiKey.Length > 0;
+            if (UseCli())
+            {
+                url.PlaceholderText = "claude.exe（外部AIに送信）";
+                model.PlaceholderText = "Claude Code の既定モデル";
+                apiKey.PlaceholderText = "Claude Code の認証を使用";
+                return;
+            }
             var input = Input();
             url.PlaceholderText = input.DefaultUrl;
             model.PlaceholderText = input.DefaultModel;
@@ -148,20 +160,22 @@ internal sealed class SettingsDialog : Form
 
         provider.SelectedIndexChanged += (_, _) =>
         {
-            url.Clear();
-            model.Clear();
+            validation.Text = "";
+            bool saved = provider.SelectedIndex == (int)current.Llm.Provider;
+            url.Text = saved ? current.Llm.Url : "";
+            model.Text = saved ? current.Llm.Model : "";
             apiKey.Clear();
             RefreshHints();
         };
         url.TextChanged += (_, _) => RefreshHints();
-        clearKey.CheckedChanged += (_, _) => apiKey.Enabled = !clearKey.Checked;
+        clearKey.CheckedChanged += (_, _) => RefreshHints();
         ok.Click += (_, _) =>
         {
-            var input = Input();
+            var input = UseCli() ? current.Llm : Input();
             try
             {
-                input.ResolveUrl();
-                if (input.Model.Length == 0 && input.DefaultModel.Length == 0)
+                if (!UseCli()) input.ResolveUrl();
+                if (!UseCli() && input.Model.Length == 0 && input.DefaultModel.Length == 0)
                     throw new InvalidOperationException("モデル名を入力してください。");
             }
             catch (InvalidOperationException ex)
@@ -179,7 +193,7 @@ internal sealed class SettingsDialog : Form
                 Wrap = wrap.Checked, LineNumbers = lines.Checked, TabColumns = (int)tabWidth.Value,
                 BodyFont = family.Length == 0 && points.Value != current.Points ? Font.Name : family, Points = (int)points.Value,
                 Position = current.Position, CopyMode = copyMode.SelectedIndex, HideSelectionTools = !selection.Checked,
-                Llm = input with { ApiKey = key },
+                Llm = input with { ApiKey = UseCli() ? current.Llm.ApiKey : key, UseClaudeCode = UseCli() },
                 SavedInstruction = string.Join(Environment.NewLine, savedInstruction.Lines.Select(line => line.Trim()).Where(line => line.Length > 0).Distinct())
             };
             DialogResult = DialogResult.OK;
