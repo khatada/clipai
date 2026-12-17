@@ -264,7 +264,7 @@ internal static class Program
         var historyEditor = Find<TextItemView>(firstTextTab);
         Equal(true, historyEditor.HandleShortcut(Keys.Control | Keys.Shift | Keys.H), "Open history by keyboard");
         var pane = Find<Panel>(firstTextTab, panel => panel.AccessibleName == "AI編集履歴");
-        Equal(5, pane.Controls.OfType<Button>().Count(), "Four AI versions plus the imported original");
+        Equal(4, pane.Controls.OfType<Button>().Count(), "Three accepted AI versions plus the imported original; rejected suggestion is absent");
         var secondRevision = Find<Button>(pane, b => b.AccessibleName == "AI編集 2を復元");
         Equal(true, pane.ContainsFocus, "Focus moves into history");
         Find<Button>(pane, b => b.AccessibleName == "AI編集 3を復元").Focus();
