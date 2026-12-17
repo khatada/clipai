@@ -880,6 +880,7 @@ internal static class Program
                 Equal("last", body.SelectedText, "Previous change wraps around");
                 editor.HandleShortcut(Keys.Control | Keys.R);
                 Equal("after\r\nkeep\r\nold", body.Text, "Inline revert keeps first change");
+                Click(tab, "AI候補を採用");
                 window.DuplicateTab();
                 var clone = Find<TextBox>(tabs.SelectedTab!, x => x.AccessibleName == "本文");
                 PasteResult(clone, "clone only");
@@ -1135,6 +1136,7 @@ internal static class Program
         input.Text = "edit";
         Click(page, "AI編集");
         WaitForUi(() => body.Text.StartsWith("new", StringComparison.Ordinal));
+        Click(page, "AI候補を採用");
         input.Text = "draft";
         input.Focus();
         view.HandleShortcut(Keys.Alt | Keys.Up);
@@ -1151,6 +1153,7 @@ internal static class Program
         view.SetSavedInstruction("edit\r\nother");
         view.HandleShortcut(Keys.Control | Keys.D2);
         WaitForUi(() => body.Text == "replacement");
+        Click(page, "AI候補を採用");
         view.HandleShortcut(Keys.Control | Keys.Alt | Keys.D);
         Equal(true, Find<RichTextBox>(page).Text.Contains("- new", StringComparison.Ordinal), "Previous AI version");
         view.HandleShortcut(Keys.Escape);
