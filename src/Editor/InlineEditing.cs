@@ -58,6 +58,44 @@ internal sealed partial class TextItemView
         ActionBar.Controls.Add(button);
     }
 
+    internal void OfferFormats(string plain, IReadOnlyDictionary<string, string> formats)
+    {
+        if (formats.Count == 0) return;
+        var button = new IconButton("\uE8D2", "取り込み形式を切り替え");
+        button.SetDescription("同じクリップボード項目のテキスト・HTML・RTFを切り替え");
+        button.Click += (_, _) =>
+        {
+            var menu = MenuForActions();
+            void Add(string title, string value, string? rawFormat = null)
+            {
+                menu.Items.Add(title + "を本文に表示", null, (_, _) =>
+                {
+                    var converted = rawFormat == DataFormats.Html ? ClipboardFormatText.FromHtml(value)
+                        : rawFormat == DataFormats.Rtf ? ClipboardFormatText.FromRtf(value) : value;
+                    RecordPendingManualEdit();
+                    ApplyChange(converted, 0, 0);
+                    status.Text = title + "へ切り替えました  ·  Ctrl+Zで戻せます";
+                });
+                if (rawFormat is not null)
+                    menu.Items.Add(title + "の原データをコピー", null, (_, _) =>
+                    {
+                        try
+                        {
+                            OwnerWindow?.WriteClipboard(() => Clipboard.SetData(rawFormat, value), IsTemporary);
+                            status.Text = title + "の原データをコピーしました";
+                        }
+                        catch (Exception ex) when (ex is ExternalException or ArgumentException)
+                        { status.Text = "コピーできません"; }
+                    });
+            }
+            Add("プレーンテキスト", plain);
+            if (formats.TryGetValue(DataFormats.Html, out var html)) Add("HTML", html, DataFormats.Html);
+            if (formats.TryGetValue(DataFormats.Rtf, out var rtf)) Add("RTF", rtf, DataFormats.Rtf);
+            menu.Show(button, 0, button.Height);
+        };
+        ActionBar.Controls.Add(button);
+    }
+
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern IntPtr SetStops(IntPtr window, int message, IntPtr count, ref int stop);
     private void ApplyTabWidth()

@@ -365,7 +365,14 @@ internal sealed partial class PreviewForm : Form
 
             if (clipboard?.GetData(DataFormats.UnicodeText, autoConvert: true) is string { Length: > 0 } text)
             {
-                AddItem("テキスト", new TextItemView(text, editText), temporary: temporary);
+                var editor = new TextItemView(text, editText);
+                var formats = new Dictionary<string, string>();
+                if (clipboard.GetData(DataFormats.Html, autoConvert: false) is string { Length: > 0 } html)
+                    formats[DataFormats.Html] = html;
+                if (clipboard.GetData(DataFormats.Rtf, autoConvert: false) is string { Length: > 0 } rtf)
+                    formats[DataFormats.Rtf] = rtf;
+                editor.OfferFormats(text, formats);
+                AddItem("テキスト", editor, temporary: temporary);
                 return;
             }
 
@@ -390,6 +397,8 @@ internal sealed partial class PreviewForm : Form
             var output = new TextItemView(text, editText, initial);
             AddItem("抽出テキスト", output, select, origin.IsTemporary);
             ConnectOcr(origin, output);
+            if (origin.ConsumeOcrCopyAndReturn() && select)
+                BeginInvoke((Action)CopyAndReturn);
         }, id) { OwnerWindow = this };
 
     private void AddItem(string label, Control view, bool select = true, bool temporary = false, bool dirty = true)

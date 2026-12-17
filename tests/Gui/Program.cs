@@ -295,6 +295,7 @@ internal static class Program
         Console.WriteLine("PASS: screenshot OCR consent, configured LLM request, editable text tab");
         window.Close();
         CheckInlineDiff();
+        CheckPrioritySuggestionFlow();
         CheckBatchEditing();
         CheckDirectActions();
         CheckWorkspaceCommands();
@@ -647,6 +648,19 @@ internal static class Program
         var backgroundResult = tabs.TabPages[tabs.TabCount - 1];
         Equal("抽出された文字", Find<TextBox>(backgroundResult, box => box.AccessibleName == "本文").Text,
             "Background OCR adds its result to a separate tab");
+
+        tabs.SelectedTab = imageTab;
+        var returnCount = tabs.TabCount;
+        ApproveOcr(window, imageTab, send: true, action: "文字抽出してコピーして戻る");
+        WaitForUi(() => tabs.TabCount == returnCount + 1 && Clipboard.ContainsText() &&
+            Clipboard.GetText() == "抽出された文字");
+        Equal("抽出された文字", Clipboard.GetText(), "OCR result is copied before returning");
+        if (window.WindowState == FormWindowState.Minimized)
+        {
+            window.WindowState = FormWindowState.Normal;
+            window.Show();
+            Application.DoEvents();
+        }
     }
 
     private static void WaitForUi(Func<bool> condition)
@@ -660,7 +674,7 @@ internal static class Program
         Equal(true, condition(), "UI operation completed");
     }
 
-    private static void ApproveOcr(PreviewForm window, TabPage imageTab, bool send)
+    private static void ApproveOcr(PreviewForm window, TabPage imageTab, bool send, string action = "AIで文字抽出")
     {
         Exception? failure = null;
         var verified = false;
@@ -685,7 +699,7 @@ internal static class Program
             }
         }));
 
-        Click(imageTab, "AIで文字抽出");
+        Click(imageTab, action);
         if (failure is not null)
             throw new InvalidOperationException("Image consent check failed.", failure);
         Equal(true, verified, "Image consent dialog was exercised");
@@ -735,6 +749,9 @@ internal static class Program
 
     private static void CheckInlineDiff()
     {
+        Equal("見出し" + Environment.NewLine + "• 項目 & 詳細",
+            ClipboardFormatText.FromHtml("<h1>見出し</h1><ul><li>項目 &amp; 詳細</li></ul>"), "HTML clipboard text");
+        Equal("bold", ClipboardFormatText.FromRtf(@"{\rtf1\ansi \b bold\b0}"), "RTF clipboard text");
         var (lines, _) = TextDiff.Compare("今日😀は晴れ", "明日😃は晴れ");
         var details = InlineDiff.Compare(lines);
         Equal(true, details.Contains(new InlineDiff.Span(0, 2, 2)), "Whole emoji removed");
@@ -759,6 +776,56 @@ internal static class Program
             Equal(false, accent == diff.SelectionBackColor.ToArgb(), "Unchanged suffix retains line color");
         }
         window.Close();
+    }
+
+    private static void CheckPrioritySuggestionFlow()
+    {
+        Clipboard.SetText("会議は2026-12-17です\r\n確認項目\r\nhttps://example.com");
+        var count = 0;
+        using var window = new PreviewForm((body, prompt, token) => Task.FromResult(++count switch
+        {
+            1 => "会議は2026-12-18です\r\n確認項目\r\nhttps://example.net",
+            2 => "定型結果",
+            _ => "確認済み"
+        }));
+        window.Show();
+        Application.DoEvents();
+        var tab = Find<TabControl>(window).SelectedTab!;
+        var body = Find<TextBox>(tab, box => box.AccessibleName == "本文");
+
+        Click(tab, "誤字・脱字を修正");
+        WaitForUi(() => body.ReadOnly);
+        Equal(true, Descendants(tab).OfType<Label>().Any(label =>
+            label.Text.Contains("日付", StringComparison.Ordinal) && label.Text.Contains("URL", StringComparison.Ordinal)),
+            "Critical changes are warned before acceptance");
+        body.Focus();
+        SendKeys.SendWait("{F7}");
+        SendKeys.SendWait("^+a");
+        SendKeys.SendWait("{F7}");
+        SendKeys.SendWait("^r");
+        SendKeys.SendWait("{ENTER}");
+        Application.DoEvents();
+        Equal("会議は2026-12-18です\r\n確認項目\r\nhttps://example.com", body.Text.ReplaceLineEndings("\r\n"),
+            "Per-block accept and reject are preserved");
+        Click(tab, "元に戻す");
+        Equal("会議は2026-12-17です\r\n確認項目\r\nhttps://example.com", body.Text.ReplaceLineEndings("\r\n"),
+            "Resolved AI request is one undo step");
+        Click(tab, "やり直す");
+
+        var item = Find<TextItemView>(tab);
+        item.SetSavedInstruction("[コピー] 頻用指示");
+        Click(tab, "定型指示で編集");
+        WaitForUi(() => body.ReadOnly);
+        Click(tab, "AI候補を採用");
+        Equal("定型結果", Clipboard.GetText(), "Per-preset completion copies after acceptance");
+
+        Click(tab, "誤字・脱字を修正");
+        WaitForUi(() => body.ReadOnly);
+        body.Focus();
+        SendKeys.SendWait("^+{ENTER}");
+        WaitForUi(() => Clipboard.ContainsText() && Clipboard.GetText() == "確認済み");
+        Equal("確認済み", Clipboard.GetText(), "Accepted candidate is copied");
+        Console.WriteLine("PASS: guarded per-block review and accept-copy-return");
     }
 
     private static void CheckBatchEditing()
@@ -913,7 +980,7 @@ internal static class Program
                 Clipboard.SetText("クイック指示の原文");
                 window.BeginInvoke((Action)(() =>
                 {
-                    var dialog = Application.OpenForms.Cast<Form>().Single(form => form.Text == "クイック操作");
+                    var dialog = Application.OpenForms.Cast<Form>().Single(form => form.Text == "変換レンズ");
                     Find<TextBox>(dialog).Text = "箇条書きに整える";
                     var choices = Find<ListBox>(dialog);
                     Equal(1, choices.Items.Count, "Unmatched quick text becomes an AI instruction");

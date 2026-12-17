@@ -138,7 +138,7 @@ internal sealed partial class PreviewForm
         var copied = tab.Controls[0] switch
         {
             ImageItemView image => image.CopyImage(),
-            TextItemView text => text.CopyResult(),
+            TextItemView text => text.CommitSuggestionForCopy() && text.CopyResult(),
             _ => false
         };
         if (!copied)

@@ -12,5 +12,6 @@
     <Compile Include="../src/AI/V4aPatch.cs" Link="V4aPatch.cs" />
     <Compile Include="../src/Editor/TextDiff.cs" Link="TextDiff.cs" />
     <Compile Include="../src/Editor/TextEditHistory.cs" Link="TextEditHistory.cs" />
+    <Compile Include="../src/Editor/CriticalChangeGuard.cs" Link="CriticalChangeGuard.cs" />
   </ItemGroup>
 </Project>
