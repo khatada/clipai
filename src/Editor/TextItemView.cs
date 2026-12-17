@@ -279,6 +279,7 @@ internal sealed partial class TextItemView : UserControl
         status.Text = scope.IsSelection ? "選択範囲を編集中…" : "本文を編集中…";
         string? edited = null;
         string? error = null;
+        if (IsTemporary) AiTrace.ExcludeCurrentOperation();
         try
         {
             failed = null;

@@ -134,6 +134,7 @@ internal sealed partial class ImageItemView : UserControl
                 return;
             }
             var settings = getSettings();
+            if (IsTemporary) AiTrace.ExcludeCurrentOperation();
             Uri? endpoint;
             try { endpoint = settings.UseClaudeCode ? null : settings.ResolveUrl(); }
             catch (InvalidOperationException ex)
