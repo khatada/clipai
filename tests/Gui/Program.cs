@@ -794,6 +794,7 @@ internal static class Program
                 window.LastInstruction = "test";
                 editor.HandleShortcut(Keys.F4);
                 WaitForUi(() => body.Text == "1a2a3/end!");
+                Click(page, "AI候補を採用");
                 Equal("test", editor.CaptureWorkspaceItem("v").AiVersions![0].Instruction!, "Version metadata");
                 window.ToggleCompact();
                 window.ToggleCompact();
