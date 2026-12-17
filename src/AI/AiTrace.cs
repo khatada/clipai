@@ -7,7 +7,11 @@ internal static class AiTrace
     private static string error = "";
     private static volatile bool enabled;
     private static int generation;
-    internal static int Ticket => enabled ? Volatile.Read(ref generation) : -1;
+    // Set only inside an async operation. Its ExecutionContext follows retries and
+    // worker tasks, while the caller's context is restored when control returns.
+    private static readonly AsyncLocal<bool> Excluded = new();
+    internal static void ExcludeCurrentOperation() => Excluded.Value = true;
+    internal static int Ticket => enabled && !Excluded.Value ? Volatile.Read(ref generation) : -1;
     internal static string Snapshot { get { lock (Gate) return string.Join("\r\n\r\n", Entries); } }
     internal static void Reset(bool start = false)
     {
@@ -23,7 +27,7 @@ internal static class AiTrace
 
     internal static void Record(int ticket, string label, string body, string key = "")
     {
-        if (ticket < 0) return;
+        if (ticket < 0 || Excluded.Value) return;
         lock (Gate)
         {
             if (!enabled || ticket != generation) return;
@@ -44,7 +48,10 @@ internal static class AiTrace
             InvalidOperationException => ex.Message,
             _ => $"処理できませんでした（{ex.GetType().Name}）。接続設定と入力を確認してください。"
         };
-        lock (Gate) error = $"{DateTime.Now:HH:mm:ss}  {operation}\r\n{reason}";
+        if (!Excluded.Value)
+        {
+            lock (Gate) error = $"{DateTime.Now:HH:mm:ss}  {operation}\r\n{reason}";
+        }
         return reason;
     }
 
@@ -95,7 +102,7 @@ internal static class AiTrace
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
         bar.Controls.Add(toggle);
         bar.Controls.Add(new Label { AutoSize = true, Margin = new Padding(6, 9, 0, 4),
-            Text = "全タブの本文・回答をメモリに記録します。閉じて実行後、再度開いて確認してください。" });
+            Text = "通常タブの本文・回答をメモリに記録します。一時タブは対象外です。" });
         toggle.Click += (_, _) =>
         {
             Reset(!enabled);

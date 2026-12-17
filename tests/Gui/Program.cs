@@ -661,6 +661,15 @@ internal static class Program
             window.Show();
             Application.DoEvents();
         }
+        using var privateBitmap = new Bitmap(30, 30);
+        Clipboard.SetImage(privateBitmap);
+        window.ImportClipboard(true);
+        var privateImage = tabs.SelectedTab!;
+        AiTrace.Reset(true);
+        ApproveOcr(window, privateImage, send: true);
+        WaitForUi(() => tabs.SelectedTab != privateImage && PreviewForm.Temporary(tabs.SelectedTab));
+        Equal("", AiTrace.Snapshot, "Private OCR excludes HTTP request and response");
+        AiTrace.Reset();
     }
 
     private static void WaitForUi(Func<bool> condition)
@@ -835,7 +844,11 @@ internal static class Program
         try
         {
             Clipboard.SetText("1a2a3");
-            using (var window = new PreviewForm((body, prompt, token) => Task.FromResult(body + "!"), workspaceDirectory: dir))
+            using (var window = new PreviewForm((body, prompt, token) =>
+            {
+                AiTrace.Record(AiTrace.Ticket, "mock", body);
+                return Task.FromResult(body + "!");
+            }, workspaceDirectory: dir))
             {
                 window.Show();
                 Application.DoEvents();
@@ -870,6 +883,15 @@ internal static class Program
                 var secret = tabs.SelectedTab!;
                 window.DuplicateTab();
                 Equal(true, PreviewForm.Temporary(tabs.SelectedTab), "Temporary duplicate");
+                AiTrace.Reset(true);
+                var duplicate = tabs.SelectedTab!;
+                Click(duplicate, "誤字・脱字を修正");
+                WaitForUi(() => Find<TextBox>(duplicate, b => b.AcceptsTab).ReadOnly);
+                Equal("", AiTrace.Snapshot, "Private duplicate excludes text");
+                Click(duplicate, "AI候補を採用");
+                AiTrace.Record(AiTrace.Ticket, "mock", "normal");
+                Equal(true, AiTrace.Snapshot.Contains("normal", StringComparison.Ordinal), "Recording remains active");
+                AiTrace.Reset();
                 window.Combine([page, secret], false, false, "/");
                 Equal(true, PreviewForm.Temporary(tabs.SelectedTab), "Temporary combination");
                 using var image = new Bitmap(30, 30);
