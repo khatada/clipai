@@ -167,7 +167,9 @@ internal static class Program
         Click(firstTextTab, "誤字・脱字を修正");
         Equal(1, requests.Count, "One AI request");
         Equal("手入力2", requests[0], "AI edits the current draft");
-        Equal("AIで編集した文章", result.Text, "AI result");
+        Equal("AIで編集した文章", result.Text, "AI suggestion is shown inline");
+        Equal("手入力2", Find<TextItemView>(firstTextTab).ExportText, "Unaccepted suggestion is excluded from persistence");
+        Equal(true, Find<TextItemView>(firstTextTab).HandleShortcut(Keys.Enter), "Enter accepts the AI suggestion");
         Click(firstTextTab, "元に戻す");
         Equal("手入力2", result.Text, "One undo for an AI response");
         Click(firstTextTab, "やり直す");
@@ -195,6 +197,7 @@ internal static class Program
         Equal("AIで編集した文", result.Text, "Follow-up preserved the rest of the result");
         Equal("文", result.SelectedText, "The revised span stays selected for a follow-up edit");
         Equal("AIで編集した".Length, result.SelectionStart, "Selection starts at the original edit boundary");
+        Click(firstTextTab, "AI候補を採用");
         Click(firstTextTab, "元に戻す");
         Equal("AIで編集した文章", result.Text, "One undo restores the earlier AI result");
         Click(firstTextTab, "やり直す");
@@ -204,7 +207,8 @@ internal static class Program
 
         Click(firstTextTab, "Markdown化");
         Equal("AIで編集した文章", requests[2], "Markdown conversion uses the current draft");
-        Equal(true, result.Text.StartsWith("# 見出し", StringComparison.Ordinal), "Markdown source is editable");
+        Equal(true, result.Text.StartsWith("# 見出し", StringComparison.Ordinal), "Markdown suggestion is shown inline");
+        Click(firstTextTab, "AI候補を採用");
         CheckMarkdownPreview(window, firstTextTab);
         Click(firstTextTab, "元に戻す");
         Equal("AIで編集した文章", result.Text, "Undo Markdown conversion");
@@ -251,7 +255,12 @@ internal static class Program
             Find<TextBox>(dialog, box => box.AccessibleName == "定型指示").Text = "短くする = テスト", accept: true);
         result.Select(0, "手入力".Length);
         Click(firstTextTab, "定型指示で編集");
-        Equal("文2", result.Text, "Saved instruction preserves surrounding draft");
+        Equal("文2", result.Text, "Saved instruction suggestion preserves surrounding draft");
+        Equal(true, Find<TextItemView>(firstTextTab).HandleShortcut(Keys.Escape), "Escape rejects the AI suggestion");
+        Equal("手入力2", result.Text, "Rejected suggestion leaves the draft unchanged");
+        Click(firstTextTab, "定型指示で編集");
+        Click(firstTextTab, "AI候補を採用");
+        Equal("文2", result.Text, "Accepted saved instruction updates the draft");
         Click(firstTextTab, "元に戻す");
         Equal("手入力2", result.Text, "One undo reverts a saved instruction");
         EditSettings(window, dialog =>
@@ -897,9 +906,12 @@ internal static class Program
                     Equal(sample.Size, Find<ScreenshotView>(tabs.SelectedTab!).Image!.Size, "Image is a detached work copy");
                     Clipboard.SetImage(sample);
                     window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Q);
-                    Equal(true, window.Text.Contains("クイック操作", StringComparison.Ordinal), "Compact mode");
+                    Equal(true, window.Text.Contains("変換レンズ", StringComparison.Ordinal), "Transformation lens mode");
+                    Equal(true, window.TopMost, "Lens stays visible over the source application");
+                    Equal(true, Screen.FromControl(window).WorkingArea.Contains(window.Bounds), "Lens is clamped to the working area");
                     window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Q);
-                    Equal(previousSize, window.Size, "Exit compact mode");
+                    Equal(previousSize, window.Size, "Exit lens mode");
+                    Equal(false, window.TopMost, "Leaving the lens restores the previous topmost state");
                 }
                 Clipboard.SetText("クイック指示の原文");
                 window.BeginInvoke((Action)(() =>
@@ -915,7 +927,7 @@ internal static class Program
                 WaitForUi(() => quickInstruction == "箇条書きに整える");
                 Equal("クイック指示の原文", Find<TextItemView>(tabs.SelectedTab!).CaptureWorkspaceItem("").Source, "Quick AI uses imported clipboard text");
                 window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.Q);
-                Equal(previousSize, window.Size, "Exit quick instruction mode");
+                Equal(previousSize, window.Size, "Exit transformation lens mode");
                 window.Size = new Size(760, 450);
                 window.Close();
             }
@@ -1797,6 +1809,7 @@ internal static class Program
             Find<TextBox>(textTab, box => box.AccessibleName == "AIへの指示").Text = "復元する指示\r\n2行目";
             Click(textTab, "AI編集");
             WaitForUi(() => Find<TextBox>(textTab, box => box.AccessibleName == "本文").Text == "AIの保存版");
+            Click(textTab, "AI候補を採用");
             PasteResult(Find<TextBox>(textTab, box => box.AccessibleName == "本文"), "途中の結果");
             using var image = new Bitmap(11, 7);
             image.SetPixel(2, 4, Color.DarkOrange);
