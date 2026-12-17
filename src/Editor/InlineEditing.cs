@@ -70,12 +70,8 @@ internal sealed partial class TextItemView
             {
                 menu.Items.Add(title + "を本文に表示", null, (_, _) =>
                 {
-                    var converted = rawFormat switch
-                    {
-                        DataFormats.Html => ClipboardFormatText.FromHtml(value),
-                        DataFormats.Rtf => ClipboardFormatText.FromRtf(value),
-                        _ => value
-                    };
+                    var converted = rawFormat == DataFormats.Html ? ClipboardFormatText.FromHtml(value)
+                        : rawFormat == DataFormats.Rtf ? ClipboardFormatText.FromRtf(value) : value;
                     RecordPendingManualEdit();
                     ApplyChange(converted, 0, 0);
                     status.Text = title + "へ切り替えました  ·  Ctrl+Zで戻せます";

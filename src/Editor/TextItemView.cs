@@ -736,7 +736,10 @@ internal sealed partial class TextItemView : UserControl
                 Recall((keys & Keys.KeyCode) == Keys.Up ? 1 : -1);
             else if ((keys & Keys.Modifiers) == Keys.Control && (int)(keys & Keys.KeyCode) - (int)Keys.D1 is >= 0 and < 9 &&
                 (int)(keys & Keys.KeyCode) - (int)Keys.D1 < presets.Length)
-                _ = RunEditAsync(presets[(int)(keys & Keys.KeyCode) - (int)Keys.D1]);
+            {
+                var preset = presets[(int)(keys & Keys.KeyCode) - (int)Keys.D1];
+                _ = RunEditAsync(preset.Prompt, completion: preset.Completion);
+            }
             else
                 return HandleReviewKey(keys);
             return true;
