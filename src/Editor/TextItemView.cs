@@ -26,6 +26,11 @@ internal sealed partial class TextItemView : UserControl
     private readonly IconButton compare = new IconButton("\uE8AB", "差分を表示") { Enabled = false };
     private readonly IconButton copy = new IconButton("\uE8C8", "結果をコピー") { Enabled = false };
     private readonly IconButton versions = new IconButton("\uE81C", "AI編集のバージョン") { Enabled = false };
+    private readonly IconButton acceptSuggestion = new IconButton("\uE73E", "AI候補を採用") { Visible = false };
+    private readonly IconButton rejectSuggestion = new IconButton("\uE711", "AI候補を破棄") { Visible = false };
+    private sealed record PendingSuggestion(string Before, string Instruction, int SelectionStart, int SelectionLength);
+    private PendingSuggestion? suggestion;
+    private bool previewingSuggestion;
     private Panel? revisionPane;
     private AiVersion[]? aiVersions;
     private readonly Label status = new() { AutoSize = true, Margin = new Padding(8, 8, 0, 0) };
@@ -44,7 +49,7 @@ internal sealed partial class TextItemView : UserControl
     };
 
     public WorkspaceItem CaptureWorkspaceItem(string title) =>
-        new(title, original, instruction.Text, result.Text, true, null, aiVersions);
+        new(title, original, instruction.Text, suggestion?.Before ?? result.Text, true, null, aiVersions);
 
     public TextItemView(string clipboardText, Func<string, string, CancellationToken, Task<string>> editText,
         WorkspaceItem? restored = null)
@@ -123,7 +128,9 @@ internal sealed partial class TextItemView : UserControl
         compare.SetDescription("差分を表示 (Ctrl+Shift+D)");
         var moreCopy = new IconButton("\uE70D", "コピー方法を選択") { Width = 24, Margin = new Padding(0, 2, 2, 2) };
         moreCopy.Click += (_, _) => CopyMenu(moreCopy);
-        ActionBar.Controls.AddRange([copy, moreCopy, undo, redo, proofread, compare, versions]);
+        acceptSuggestion.Click += (_, _) => AcceptSuggestion();
+        rejectSuggestion.Click += (_, _) => RejectSuggestion();
+        ActionBar.Controls.AddRange([copy, moreCopy, undo, redo, proofread, compare, versions, acceptSuggestion, rejectSuggestion]);
         var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 0, 0, 3) };
         status.Margin = new Padding(8, 4, 0, 0);
         // A fixed slot keeps typing from remeasuring the entire footer and editor.
@@ -194,9 +201,10 @@ internal sealed partial class TextItemView : UserControl
         {
             if (refreshPreview is { } timer) { timer.Stop(); timer.Start(); }
             if (review is not null) ClearReview();
-            BodyChanged?.Invoke();
+            if (!previewingSuggestion && suggestion is null)
+                BodyChanged?.Invoke();
             if (result.IsHandleCreated) UpdateCount(result.SelectionLength);
-            if (restoringResult || pendingManualEdit)
+            if (restoringResult || pendingManualEdit || suggestion is not null)
                 return;
 
             // Replacing a selection can notify both deletion and insertion within one paste.
@@ -222,7 +230,7 @@ internal sealed partial class TextItemView : UserControl
 
     private async Task RunEditAsync(string editInstruction, bool question = false)
     {
-        if (Processing || difference is not null) return;
+        if (Processing || difference is not null || suggestion is not null) return;
         if (string.IsNullOrWhiteSpace(editInstruction))
         {
             status.Text = "編集指示を入力してください";
@@ -301,19 +309,13 @@ internal sealed partial class TextItemView : UserControl
                 }
                 else if (edited is not null)
                 {
-                    // A completed request records one state, even if multiple patches were applied.
                     var before = result.Text;
                     var editedText = scope.ComposeResult(edited);
-                    RecordVersion(editedText, editInstruction);
-                    history.Record(new TextEditState(editedText, true));
-                    if (scope.IsSelection)
-                        RestoreResult(selectionStart, edited.Length);
+                    if (editedText == before)
+                        status.Text = "変更なし";
                     else
-                        RestoreResult();
-                    WorkspaceChanged?.Invoke();
-                    status.Text = edited == scope.Input ? "変更なし"
-                        : scope.IsSelection ? "選択範囲を編集しました" : "編集結果を確認してください";
-                    MarkChanges(before, editedText);
+                        ShowSuggestion(before, editedText, editInstruction, selectionStart,
+                            scope.IsSelection ? edited.Length : 0);
                 }
                 else
                 {
@@ -325,6 +327,73 @@ internal sealed partial class TextItemView : UserControl
             }, lifetimeToken);
         }
         catch (Exception) when (lifetimeToken.IsCancellationRequested || IsDisposed) { }
+    }
+
+    private void ShowSuggestion(string before, string after, string editInstruction, int selectionStart, int selectionLength)
+    {
+        suggestion = new PendingSuggestion(before, editInstruction, selectionStart, selectionLength);
+        previewingSuggestion = restoringResult = true;
+        try
+        {
+            result.Text = after;
+            result.Select(Math.Min(selectionStart, result.TextLength),
+                Math.Min(selectionLength, Math.Max(0, result.TextLength - selectionStart)));
+            result.ClearUndo();
+        }
+        finally
+        {
+            restoringResult = previewingSuggestion = false;
+        }
+        result.ReadOnly = true;
+        acceptSuggestion.Visible = rejectSuggestion.Visible = true;
+        edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = false;
+        MarkChanges(before, after);
+        status.Text = "AI候補  ·  Tab / Enter 採用  ·  Shift+Tab / Esc 破棄  ·  F7 変更へ";
+        UpdateResultActions();
+        result.Focus();
+    }
+
+    private void AcceptSuggestion()
+    {
+        if (suggestion is not { } pending) return;
+        var accepted = result.Text;
+        suggestion = null;
+        result.ReadOnly = false;
+        acceptSuggestion.Visible = rejectSuggestion.Visible = false;
+        edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = true;
+        RecordVersion(accepted, pending.Instruction);
+        history.Record(new TextEditState(accepted, true));
+        RestoreResult(pending.SelectionStart, pending.SelectionLength);
+        MarkChanges(pending.Before, accepted);
+        BodyChanged?.Invoke();
+        WorkspaceChanged?.Invoke();
+        status.Text = "AI候補を採用しました  ·  Ctrl+Z で戻せます";
+        UpdateResultActions();
+        result.Focus();
+    }
+
+    private void RejectSuggestion()
+    {
+        if (suggestion is not { } pending) return;
+        previewingSuggestion = restoringResult = true;
+        try
+        {
+            result.Text = pending.Before;
+            result.Select(Math.Min(pending.SelectionStart, result.TextLength), 0);
+            result.ClearUndo();
+        }
+        finally
+        {
+            restoringResult = previewingSuggestion = false;
+        }
+        suggestion = null;
+        result.ReadOnly = false;
+        acceptSuggestion.Visible = rejectSuggestion.Visible = false;
+        edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = true;
+        ClearReview();
+        status.Text = "AI候補を破棄しました";
+        UpdateResultActions();
+        result.Focus();
     }
 
     private void RecordPendingManualEdit()
@@ -340,12 +409,13 @@ internal sealed partial class TextItemView : UserControl
 
     private void UpdateResultActions()
     {
-        undo.Enabled = result.Enabled && history.CanUndo;
-        redo.Enabled = result.Enabled && history.CanRedo;
-        var text = result.Text;
-        compare.Enabled = result.Enabled && !string.Equals(text, original, StringComparison.Ordinal);
-        copy.Enabled = result.Enabled && (text.Length > 0 || (Host?.Options.CopyMode == 3 && original.Length > 0));
-        versions.Enabled = result.Enabled && (aiVersions is { Length: > 0 } || compare.Enabled);
+        var ready = result.Enabled && suggestion is null;
+        undo.Enabled = ready && history.CanUndo;
+        redo.Enabled = ready && history.CanRedo;
+        var text = suggestion?.Before ?? result.Text;
+        compare.Enabled = ready && !string.Equals(text, original, StringComparison.Ordinal);
+        copy.Enabled = ready && (text.Length > 0 || (Host?.Options.CopyMode == 3 && original.Length > 0));
+        versions.Enabled = ready && (aiVersions is { Length: > 0 } || compare.Enabled);
     }
 
     private void OnResultKeyDown(object? sender, KeyEventArgs e)
@@ -498,7 +568,7 @@ internal sealed partial class TextItemView : UserControl
         (active ?? pane.Controls.OfType<Button>().Last()).Focus();
     }
 
-    internal string ExportText => result.Text;
+    internal string ExportText => suggestion?.Before ?? result.Text;
 
     internal void ReplaceFromFile(string text)
     {
