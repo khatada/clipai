@@ -27,8 +27,10 @@ internal sealed partial class TextItemView : UserControl
     private readonly IconButton copy = new IconButton("\uE8C8", "結果をコピー") { Enabled = false };
     private readonly IconButton versions = new IconButton("\uE81C", "AI編集のバージョン") { Enabled = false };
     private readonly IconButton acceptSuggestion = new IconButton("\uE73E", "AI候補を採用") { Visible = false };
+    private readonly IconButton acceptCopyReturn = new IconButton("\uE8A7", "採用してコピーして戻る") { Visible = false };
     private readonly IconButton rejectSuggestion = new IconButton("\uE711", "AI候補を破棄") { Visible = false };
-    private sealed record PendingSuggestion(string Before, string Instruction, int SelectionStart, int SelectionLength);
+    private sealed record PendingSuggestion(string Before, string Instruction, int SelectionStart, int SelectionLength,
+        CompletionAction Completion, string Warning);
     private PendingSuggestion? suggestion;
     private bool previewingSuggestion;
     private Panel? revisionPane;
@@ -129,8 +131,9 @@ internal sealed partial class TextItemView : UserControl
         var moreCopy = new IconButton("\uE70D", "コピー方法を選択") { Width = 24, Margin = new Padding(0, 2, 2, 2) };
         moreCopy.Click += (_, _) => CopyMenu(moreCopy);
         acceptSuggestion.Click += (_, _) => AcceptSuggestion();
+        acceptCopyReturn.Click += (_, _) => AcceptCopyAndReturn();
         rejectSuggestion.Click += (_, _) => RejectSuggestion();
-        ActionBar.Controls.AddRange([copy, moreCopy, undo, redo, proofread, compare, versions, acceptSuggestion, rejectSuggestion]);
+        ActionBar.Controls.AddRange([copy, moreCopy, undo, redo, proofread, compare, versions, acceptSuggestion, acceptCopyReturn, rejectSuggestion]);
         var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 0, 0, 3) };
         status.Margin = new Padding(8, 4, 0, 0);
         // A fixed slot keeps typing from remeasuring the entire footer and editor.
@@ -222,13 +225,14 @@ internal sealed partial class TextItemView : UserControl
 
     public void SetSavedInstruction(string value)
     {
-        presets = value.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        presets = value.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(ParsePreset).Where(item => item.Prompt.Length > 0).ToArray();
         runSavedInstruction.AccessibleDescription = value;
         runSavedInstruction.SetDescription(value.Length > 0 ? $"定型指示で編集: {value}" : "定型指示で編集");
         runSavedInstruction.Visible = presets.Length > 0;
     }
 
-    private async Task RunEditAsync(string editInstruction, bool question = false)
+    private async Task RunEditAsync(string editInstruction, bool question = false, CompletionAction completion = CompletionAction.Stay)
     {
         if (Processing || difference is not null || suggestion is not null) return;
         if (string.IsNullOrWhiteSpace(editInstruction))
@@ -315,7 +319,7 @@ internal sealed partial class TextItemView : UserControl
                         status.Text = "変更なし";
                     else
                         ShowSuggestion(before, editedText, editInstruction, selectionStart,
-                            scope.IsSelection ? edited.Length : 0);
+                            scope.IsSelection ? edited.Length : 0, completion);
                 }
                 else
                 {
@@ -329,9 +333,12 @@ internal sealed partial class TextItemView : UserControl
         catch (Exception) when (lifetimeToken.IsCancellationRequested || IsDisposed) { }
     }
 
-    private void ShowSuggestion(string before, string after, string editInstruction, int selectionStart, int selectionLength)
+    private void ShowSuggestion(string before, string after, string editInstruction, int selectionStart, int selectionLength,
+        CompletionAction completion)
     {
-        suggestion = new PendingSuggestion(before, editInstruction, selectionStart, selectionLength);
+        acceptedSuggestionBlocks.Clear();
+        var warning = CriticalChangeGuard.Describe(before, after);
+        suggestion = new PendingSuggestion(before, editInstruction, selectionStart, selectionLength, completion, warning);
         previewingSuggestion = restoringResult = true;
         try
         {
@@ -345,21 +352,24 @@ internal sealed partial class TextItemView : UserControl
             restoringResult = previewingSuggestion = false;
         }
         result.ReadOnly = true;
-        acceptSuggestion.Visible = rejectSuggestion.Visible = true;
+        acceptSuggestion.Visible = acceptCopyReturn.Visible = rejectSuggestion.Visible = true;
         edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = false;
         MarkChanges(before, after);
-        status.Text = "AI候補  ·  Tab / Enter 採用  ·  Shift+Tab / Esc 破棄  ·  F7 変更へ";
+        status.Text = warning.Length == 0
+            ? "AI候補  ·  Enter 採用  ·  Ctrl+Shift+Enter 採用・コピー・戻る  ·  Esc 破棄"
+            : $"⚠ {warning}  ·  内容を確認してから採用してください";
         UpdateResultActions();
         result.Focus();
     }
 
-    private void AcceptSuggestion()
+    private bool AcceptSuggestion(bool runCompletion = true)
     {
-        if (suggestion is not { } pending) return;
+        if (suggestion is not { } pending) return false;
         var accepted = result.Text;
         suggestion = null;
+        acceptedSuggestionBlocks.Clear();
         result.ReadOnly = false;
-        acceptSuggestion.Visible = rejectSuggestion.Visible = false;
+        acceptSuggestion.Visible = acceptCopyReturn.Visible = rejectSuggestion.Visible = false;
         edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = true;
         RecordVersion(accepted, pending.Instruction);
         history.Record(new TextEditState(accepted, true));
@@ -369,7 +379,21 @@ internal sealed partial class TextItemView : UserControl
         status.Text = "AI候補を採用しました  ·  Ctrl+Z で戻せます";
         UpdateResultActions();
         result.Focus();
+        if (runCompletion && pending.Completion == CompletionAction.Copy)
+            CopyResult();
+        else if (runCompletion && pending.Completion == CompletionAction.CopyAndReturn)
+            BeginInvoke((Action)(() => Host?.CopyAndReturn()));
+        return true;
     }
+
+    internal bool AcceptCopyAndReturn()
+    {
+        if (!AcceptSuggestion(runCompletion: false)) return false;
+        Host?.CopyAndReturn();
+        return true;
+    }
+
+    internal bool CommitSuggestionForCopy() => suggestion is null || AcceptSuggestion(runCompletion: false);
 
     private void RejectSuggestion()
     {
@@ -386,8 +410,9 @@ internal sealed partial class TextItemView : UserControl
             restoringResult = previewingSuggestion = false;
         }
         suggestion = null;
+        acceptedSuggestionBlocks.Clear();
         result.ReadOnly = false;
-        acceptSuggestion.Visible = rejectSuggestion.Visible = false;
+        acceptSuggestion.Visible = acceptCopyReturn.Visible = rejectSuggestion.Visible = false;
         edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = true;
         ClearReview();
         status.Text = "AI候補を破棄しました";
@@ -648,6 +673,8 @@ internal sealed partial class TextItemView : UserControl
     {
         if (suggestion is not null)
         {
+            if (keys == (Keys.Control | Keys.Shift | Keys.Enter)) { AcceptCopyAndReturn(); return true; }
+            if (keys == (Keys.Control | Keys.Shift | Keys.A) && currentChange >= 0) { AcceptMarked(currentChange); return true; }
             if (keys == Keys.Tab || keys == Keys.Enter) { AcceptSuggestion(); return true; }
             if (keys == (Keys.Shift | Keys.Tab) || keys == Keys.Escape) { RejectSuggestion(); return true; }
         }

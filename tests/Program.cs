@@ -162,6 +162,18 @@ checks["history retains the most recent edit when its size limit is exceeded"] =
     Equal("third", history.Current.Text);
 };
 
+checks["warns when AI changes critical numbers dates URLs and names"] = () =>
+{
+    var before = "ClipAI は 2026-12-17 に https://example.com で 12.5% を確認";
+    var after = "ClipAI は 2026-12-18 に https://example.net で 15% を確認";
+    var warning = CriticalChangeGuard.Describe(before, after);
+    Equal(true, warning.Contains("URL", StringComparison.Ordinal));
+    Equal(true, warning.Contains("日付", StringComparison.Ordinal));
+    Equal(true, warning.Contains("数字", StringComparison.Ordinal));
+    Equal(true, warning.Contains("固有名詞候補", StringComparison.Ordinal) == false);
+    Equal("", CriticalChangeGuard.Describe(before, before));
+};
+
 foreach (var (name, check) in checks)
 {
     check();

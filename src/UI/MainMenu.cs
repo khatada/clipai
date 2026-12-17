@@ -175,7 +175,8 @@ internal sealed partial class TextItemView
         if (presets.Length > 0)
         {
             var saved = m.Sub("定型指示を送信");
-            foreach (var preset in presets) saved.Add(preset, () => _ = RunEditAsync(preset));
+            foreach (var preset in presets) saved.Add(preset.Label,
+                () => _ = RunEditAsync(preset.Prompt, completion: preset.Completion));
         }
         if (prompts.Count > 0)
         {

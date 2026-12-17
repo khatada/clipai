@@ -10,6 +10,9 @@ internal sealed partial class TextItemView
     private List<DiffLine>? review;
     private string reviewBase = "";
     private readonly List<(int Start, int End, int Row)> changes = [];
+    // Text of suggestion blocks already reviewed as accepted. This keeps them resolved
+    // when another block is discarded and the remaining diff is recalculated.
+    private readonly HashSet<string> acceptedSuggestionBlocks = new(StringComparer.Ordinal);
     private int currentChange = -1;
     private bool coarseReview;
 
@@ -68,9 +71,9 @@ internal sealed partial class TextItemView
             ("Markdown化（AI送信）", () => _ = RunEditAsync(MarkdownInstruction)),
             ("指示を入力", () => instruction.Focus())
         };
-        foreach (var preset in presets)
-            actions.Add(("AI送信  " + preset, () => _ = RunEditAsync(preset)));
-        QuickDialog.Choose(this, "クイック操作", actions, prompt => _ = RunEditAsync(prompt));
+        foreach (var preset in presets.Reverse())
+            actions.Insert(0, ("★ " + preset.Label, () => _ = RunEditAsync(preset.Prompt, completion: preset.Completion)));
+        QuickDialog.Choose(this, "変換レンズ", actions, prompt => _ = RunEditAsync(prompt));
     }
 
     private ContextMenuStrip MenuForActions()
@@ -174,7 +177,11 @@ internal sealed partial class TextItemView
                 }
             } while (changed && row < review.Count && review[row].Kind != DiffKind.Context);
             if (changed)
-                changes.Add((start, position, first));
+            {
+                var signature = ChangeSignature(first, review);
+                if (!acceptedSuggestionBlocks.Contains(signature))
+                    changes.Add((start, position, first));
+            }
         }
         if (changes.Count > 0) result.Overlay = PaintChanges;
         if (changes.Count > 0)
@@ -210,7 +217,9 @@ internal sealed partial class TextItemView
         var block = changes[currentChange];
         result.Select(block.Start, Math.Max(0, block.End - block.Start));
         result.ScrollToCaret();
-        status.Text = $"変更 {currentChange + 1}/{changes.Count}  ·  Ctrl+R で戻す";
+        status.Text = suggestion is null
+            ? $"変更 {currentChange + 1}/{changes.Count}  ·  Ctrl+R で戻す"
+            : $"候補 {currentChange + 1}/{changes.Count}  ·  Ctrl+Shift+A 採用  ·  Ctrl+R 破棄";
     }
 
     private void ChangeMenu(object? sender, MouseEventArgs e)
@@ -220,6 +229,8 @@ internal sealed partial class TextItemView
         var hit = changes.FindIndex(c => c.Start <= index && index < Math.Max(c.End, c.Start + 1));
         if (hit < 0) return;
         var menu = MenuForActions();
+        if (suggestion is not null)
+            menu.Items.Add("この変更を採用", null, (_, _) => AcceptMarked(hit));
         menu.Items.Add("この変更だけ戻す", null, (_, _) => RestoreMarked(hit));
         menu.Items.Add("コピー", null, (_, _) => result.Copy());
         result.ContextMenuStrip = menu;
@@ -230,7 +241,44 @@ internal sealed partial class TextItemView
     {
         if (review is null || index < 0 || index >= changes.Count || Processing) return;
         var before = reviewBase;
-        RestoreHunk(review, result.Text, before, changes[index].Row);
+        RestoreHunk(review, result.Text, before, changes[index].Row, previewOnly: suggestion is not null);
         MarkChanges(before, result.Text);
+    }
+
+    private void AcceptMarked(int index)
+    {
+        if (suggestion is null || review is null || index < 0 || index >= changes.Count) return;
+        var block = changes[index];
+        acceptedSuggestionBlocks.Add(ChangeSignature(block.Row, review));
+        changes.RemoveAt(index);
+        currentChange = Math.Min(currentChange, changes.Count - 1);
+        if (changes.Count == 0) result.Overlay = null;
+        result.Invalidate();
+        status.Text = changes.Count == 0 ? "すべての変更ブロックを確認しました  ·  Enterで候補全体を採用"
+            : $"この変更を採用しました  ·  残り {changes.Count}か所";
+    }
+
+    private static string ChangeSignature(int row, IReadOnlyList<DiffLine> lines)
+    {
+        var value = ChangeSignatureValue(row, lines);
+        var occurrence = 0;
+        for (var previous = 0; previous < row;)
+        {
+            if (lines[previous].Kind == DiffKind.Context) { previous++; continue; }
+            if (ChangeSignatureValue(previous, lines) == value) occurrence++;
+            while (previous < row && lines[previous].Kind != DiffKind.Context) previous++;
+        }
+        return occurrence + "\0" + value;
+    }
+
+    private static string ChangeSignatureValue(int row, IReadOnlyList<DiffLine> lines)
+    {
+        var value = new StringBuilder();
+        while (row < lines.Count && lines[row].Kind != DiffKind.Context)
+        {
+            value.Append((int)lines[row].Kind).Append(':').Append(lines[row].Text).Append('\n');
+            row++;
+        }
+        return value.ToString();
     }
 }

@@ -8,7 +8,26 @@ internal sealed partial class TextItemView
     private int promptIndex = -1;
     private string draft = "";
     private string comparison = "";
-    private string[] presets = [];
+    private enum CompletionAction { Stay, Copy, CopyAndReturn }
+    private sealed record PresetCommand(string Label, string Prompt, CompletionAction Completion);
+    private PresetCommand[] presets = [];
+
+    private static PresetCommand ParsePreset(string value)
+    {
+        const string copyReturn = "[コピーして戻る]";
+        const string copy = "[コピー]";
+        if (value.StartsWith(copyReturn, StringComparison.OrdinalIgnoreCase))
+        {
+            var prompt = value[copyReturn.Length..].Trim();
+            return new(prompt, prompt, CompletionAction.CopyAndReturn);
+        }
+        if (value.StartsWith(copy, StringComparison.OrdinalIgnoreCase))
+        {
+            var prompt = value[copy.Length..].Trim();
+            return new(prompt, prompt, CompletionAction.Copy);
+        }
+        return new(value, value, CompletionAction.Stay);
+    }
 
     internal string SuggestedTitle()
     {
@@ -34,12 +53,12 @@ internal sealed partial class TextItemView
     private void RunPreset()
     {
         if (presets.Length == 1)
-            _ = RunEditAsync(presets[0]);
+            _ = RunEditAsync(presets[0].Prompt, completion: presets[0].Completion);
         else
         {
             var actions = new List<(string, Action)>();
             foreach (var preset in presets)
-                actions.Add((preset, () => _ = RunEditAsync(preset)));
+                actions.Add((preset.Label, () => _ = RunEditAsync(preset.Prompt, completion: preset.Completion)));
             QuickDialog.Choose(this, "定型指示を選んでAIに送信", actions);
         }
     }
@@ -222,7 +241,7 @@ internal sealed partial class TextItemView
         RestoreHunk(lines, body, comparison, line);
     }
 
-    private void RestoreHunk(List<DiffLine> lines, string body, string baseline, int line)
+    private void RestoreHunk(List<DiffLine> lines, string body, string baseline, int line, bool previewOnly = false)
     {
         if (line >= lines.Count || lines[line].Kind == DiffKind.Context)
         {
@@ -251,8 +270,24 @@ internal sealed partial class TextItemView
         }
         var restored = RestoreBlock(body, after, added, baseline, before, removed, line == lines.Count);
         if (difference is not null) ShowDiff();
-        ApplyChange(restored, Math.Min(result.SelectionStart, restored.Length), 0);
-        status.Text = "選んだ変更を戻しました  ·  Ctrl+Z で取り消し";
+        var caret = Math.Min(result.SelectionStart, restored.Length);
+        if (previewOnly)
+        {
+            previewingSuggestion = restoringResult = true;
+            try
+            {
+                result.Text = restored;
+                result.Select(caret, 0);
+                result.ClearUndo();
+            }
+            finally { restoringResult = previewingSuggestion = false; }
+            status.Text = "この候補ブロックを破棄しました";
+        }
+        else
+        {
+            ApplyChange(restored, caret, 0);
+            status.Text = "選んだ変更を戻しました  ·  Ctrl+Z で取り消し";
+        }
     }
 
     // Preserve the precise original line endings on both sides, including a final newline.

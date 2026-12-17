@@ -119,6 +119,11 @@ internal sealed class SettingsDialog : Form
         AddRow(ai, "APIキー", apiKey);
         AddRow(ai, "", clearKey);
         AddRow(ai, "定型指示\n1行につき1件", savedInstruction);
+        AddRow(ai, "完了動作", new Label
+        {
+            Text = "行頭に [コピー] または [コピーして戻る] を付けると、候補採用後の動作を指定できます。",
+            AutoSize = true, MaximumSize = new Size(390, 0)
+        });
 
         var shortcut = ActionButton("ショートカットを設定", 176);
         var shortcutStatus = new Label { Text = ClipboardActivation.ShortcutKeys, AutoSize = true, Margin = new Padding(9, 10, 0, 0) };

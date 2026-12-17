@@ -8,6 +8,13 @@ internal sealed partial class ImageItemView : UserControl
     internal bool KeepPixels { get; set; }
     private readonly ScreenshotView preview;
     private readonly Label feedback;
+    private bool copyOcrAndReturn;
+    internal bool ConsumeOcrCopyAndReturn()
+    {
+        var value = copyOcrAndReturn;
+        copyOcrAndReturn = false;
+        return value;
+    }
     internal bool ImageKey(Keys key)
     {
         if (key == (Keys.Control | Keys.Z)) Replay(cursor - 1);
@@ -81,6 +88,7 @@ internal sealed partial class ImageItemView : UserControl
         preview.Changed += message => status.Text = message;
         preview.HandleCreated += (_, _) => preview.Describe();
         var ocr = new IconButton("\uE8A1", "AIで文字抽出");
+        var ocrReturn = new IconButton("\uE8A7", "文字抽出してコピーして戻る");
         var cancel = new IconButton("\uE71A", "処理を中止") { Visible = false };
         CancellationTokenSource? activeRequest = null;
         cancel.Click += (_, _) =>
@@ -91,7 +99,13 @@ internal sealed partial class ImageItemView : UserControl
         };
         copy.SetDescription("画像をコピー (Ctrl+Shift+C)");
         ocr.Margin = new Padding(12, 2, 2, 2);
-        ActionBar.Controls.AddRange([copy, ocr, cancel]);
+        ActionBar.Controls.AddRange([copy, ocr, ocrReturn, cancel]);
+        ocrReturn.SetDescription("AIで文字抽出し、結果をコピーして元アプリへ戻る");
+        ocrReturn.Click += (_, _) =>
+        {
+            copyOcrAndReturn = true;
+            ocr.PerformClick();
+        };
         ContextMenuStrip? cropMenu = null;
         preview.Selected += () =>
         {
@@ -110,6 +124,8 @@ internal sealed partial class ImageItemView : UserControl
         copy.Click += (_, _) => CopyImage();
         ocr.Click += async (_, _) =>
         {
+            var returnAfter = copyOcrAndReturn;
+            copyOcrAndReturn = false;
             // Capture the same connection used by text editing. Only this approved connection
             // is used for this image, even if settings are changed while the request is running.
             if (preview.InvalidSelection)
@@ -151,7 +167,7 @@ internal sealed partial class ImageItemView : UserControl
             activeRequest = request;
             Parent?.Parent?.Invalidate();
             var token = request.Token;
-            ocr.Enabled = false;
+            ocr.Enabled = ocrReturn.Enabled = false;
             cancel.Visible = cancel.Enabled = true;
             status.Text = "AIで文字を抽出中…";
             usage = RequestUsage.Start();
@@ -192,13 +208,18 @@ internal sealed partial class ImageItemView : UserControl
                     activeRequest = null;
                     Parent?.Parent?.Invalidate();
                     cancel.Visible = false;
-                    ocr.Enabled = true;
+                    ocr.Enabled = ocrReturn.Enabled = true;
                     if (token.IsCancellationRequested)
                         status.Text = "文字抽出を中止しました";
                     else
                     {
                         if (extracted is not null)
+                        {
+                            copyOcrAndReturn = returnAfter;
                             showText(this, extracted);
+                        }
+                        else
+                            copyOcrAndReturn = false;
                         status.Text = message;
                     }
                 }, lifetimeToken);
