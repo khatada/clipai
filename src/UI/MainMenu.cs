@@ -71,6 +71,7 @@ internal sealed partial class PreviewForm
                     recent.Add(Path.GetFileName(path), () => OpenRecent(path));
             m.Add("上書き保存", SaveTab, "Ctrl+S", hasContent);
             m.Add("名前を付けて保存…", SaveTabAs, "Ctrl+Shift+S", hasContent);
+            m.Add("ディスクから再読み込み", ReloadCurrentFile, enabled: HasBoundFile);
             var encoding = m.Sub("文字コード");
             encoding.Add("UTF-8", () => SetFileEncoding("utf-8"), enabled: Editor() is not null, check: FileEncodingIs("utf-8"));
             encoding.Add("UTF-8 (BOM付き)", () => SetFileEncoding("utf-8-bom"), enabled: Editor() is not null, check: FileEncodingIs("utf-8-bom"));
