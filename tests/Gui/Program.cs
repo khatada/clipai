@@ -980,7 +980,7 @@ internal static class Program
                 Clipboard.SetText("クイック指示の原文");
                 window.BeginInvoke((Action)(() =>
                 {
-                    var dialog = Application.OpenForms.Cast<Form>().Single(form => form.Text == "クイック操作");
+                    var dialog = Application.OpenForms.Cast<Form>().Single(form => form.Text == "変換レンズ");
                     Find<TextBox>(dialog).Text = "箇条書きに整える";
                     var choices = Find<ListBox>(dialog);
                     Equal(1, choices.Items.Count, "Unmatched quick text becomes an AI instruction");
