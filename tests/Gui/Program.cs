@@ -259,6 +259,7 @@ internal static class Program
         Equal(true, Find<TextItemView>(firstTextTab).HandleShortcut(Keys.Escape), "Escape rejects the AI suggestion");
         Equal("手入力2", result.Text, "Rejected suggestion leaves the draft unchanged");
         Click(firstTextTab, "定型指示で編集");
+        WaitForUi(() => result.Text == "文2");
         Click(firstTextTab, "AI候補を採用");
         Equal("文2", result.Text, "Accepted saved instruction updates the draft");
         Click(firstTextTab, "元に戻す");
