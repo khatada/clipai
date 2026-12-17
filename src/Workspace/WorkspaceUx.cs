@@ -4,6 +4,7 @@ internal sealed partial class PreviewForm
 {
     private Rectangle normalBounds;
     private bool wasMaximized;
+    private bool quickWasTopMost;
     private readonly Dictionary<TabPage, TabPage> sources = [];
     private ToolStripDropDown? thumbnail;
     private TabPage? hovered;
@@ -218,16 +219,22 @@ internal sealed partial class PreviewForm
             Bounds = normalBounds;
             normalBounds = Rectangle.Empty;
             if (wasMaximized) WindowState = FormWindowState.Maximized;
+            TopMost = quickWasTopMost;
             Text = "ClipAI";
             return;
         }
         if (normalBounds.IsEmpty)
         {
             wasMaximized = WindowState == FormWindowState.Maximized;
+            quickWasTopMost = TopMost;
             if (wasMaximized) WindowState = FormWindowState.Normal;
             normalBounds = Bounds;
-            Bounds = FitWindow(new Rectangle(Location, new Size(650, 380)));
-            Text = "ClipAI  ·  クイック操作  Ctrl+Shift+Q で戻る";
+            var size = new Size(650, 380);
+            var pointer = Cursor.Position;
+            Bounds = FitWindow(new Rectangle(pointer.X - size.Width / 2, pointer.Y + 16, size.Width, size.Height));
+            TopMost = true;
+            Text = "ClipAI  ·  変換レンズ  Ctrl+Shift+Q で通常画面";
+            BringToFront();
         }
         int count = tabs.TabCount;
         AddClipboardItem();
