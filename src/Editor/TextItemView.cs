@@ -365,7 +365,6 @@ internal sealed partial class TextItemView : UserControl
         history.Record(new TextEditState(accepted, true));
         RestoreResult(pending.SelectionStart, pending.SelectionLength);
         MarkChanges(pending.Before, accepted);
-        BodyChanged?.Invoke();
         WorkspaceChanged?.Invoke();
         status.Text = "AI候補を採用しました  ·  Ctrl+Z で戻せます";
         UpdateResultActions();
@@ -647,6 +646,11 @@ internal sealed partial class TextItemView : UserControl
 
     internal bool HandleShortcut(Keys keys)
     {
+        if (suggestion is not null)
+        {
+            if (keys == Keys.Tab || keys == Keys.Enter) { AcceptSuggestion(); return true; }
+            if (keys == (Keys.Shift | Keys.Tab) || keys == Keys.Escape) { RejectSuggestion(); return true; }
+        }
         if (keys == Keys.Escape && markdown is not null && findBar is null) { ShowMarkdown(); return true; }
         if (keys == (Keys.Control | Keys.Shift | Keys.H) && (revisionPane is not null || versions.Enabled))
         {
