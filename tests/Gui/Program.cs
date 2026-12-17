@@ -441,6 +441,31 @@ internal static class Program
             var body = Find<TextBox>(tabs.SelectedTab!, box => box.AccessibleName == "本文");
             Equal("alpha\nbeta\n", body.Text.ReplaceLineEndings("\n"), "Open UTF-8 LF text");
 
+            File.WriteAllText(path, "clean external\n", new System.Text.UTF8Encoding(false));
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(1));
+            window.ReloadCurrentFile();
+            Equal("clean external\n", body.Text.ReplaceLineEndings("\n"), "Clean associated file reloads in one action");
+            Equal(false, window.IsCurrentFileDirty, "Successful explicit reload remains clean");
+
+            body.Text = "keep unsaved";
+            File.WriteAllText(path, "dirty external\n", new System.Text.UTF8Encoding(false));
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(2));
+            window.FileDecision = _ => DialogResult.Cancel;
+            window.ReloadCurrentFile();
+            Equal("keep unsaved", body.Text, "Cancel preserves unsaved text during explicit reload");
+            Equal(true, window.IsCurrentFileDirty, "Canceled explicit reload remains dirty");
+            window.FileDecision = _ => DialogResult.Yes;
+            window.ReloadCurrentFile();
+            Equal("dirty external\n", body.Text.ReplaceLineEndings("\n"), "Confirmed explicit reload discards unsaved text");
+            Equal(false, window.IsCurrentFileDirty, "Confirmed explicit reload becomes clean");
+            window.FileDecision = null;
+
+            File.Delete(path);
+            window.ReloadCurrentFile();
+            Equal("dirty external\n", body.Text.ReplaceLineEndings("\n"), "Failed explicit reload preserves the current text");
+            File.WriteAllText(path, "dirty external\n", new System.Text.UTF8Encoding(false));
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(3));
+
             var associatedPage = tabs.SelectedTab!;
             body.Text = "unsaved in existing tab";
             var associatedCount = tabs.TabCount;
