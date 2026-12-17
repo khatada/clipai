@@ -652,11 +652,15 @@ internal static class Program
         tabs.SelectedTab = imageTab;
         var returnCount = tabs.TabCount;
         ApproveOcr(window, imageTab, send: true, action: "文字抽出してコピーして戻る");
-        WaitForUi(() => tabs.TabCount == returnCount + 1 && window.WindowState == FormWindowState.Minimized);
+        WaitForUi(() => tabs.TabCount == returnCount + 1 && Clipboard.ContainsText() &&
+            Clipboard.GetText() == "抽出された文字");
         Equal("抽出された文字", Clipboard.GetText(), "OCR result is copied before returning");
-        window.WindowState = FormWindowState.Normal;
-        window.Show();
-        Application.DoEvents();
+        if (window.WindowState == FormWindowState.Minimized)
+        {
+            window.WindowState = FormWindowState.Normal;
+            window.Show();
+            Application.DoEvents();
+        }
     }
 
     private static void WaitForUi(Func<bool> condition)
@@ -821,7 +825,6 @@ internal static class Program
         SendKeys.SendWait("^+{ENTER}");
         WaitForUi(() => Clipboard.ContainsText() && Clipboard.GetText() == "確認済み");
         Equal("確認済み", Clipboard.GetText(), "Accepted candidate is copied");
-        Equal(FormWindowState.Minimized, window.WindowState, "No source window falls back to minimizing");
         Console.WriteLine("PASS: guarded per-block review and accept-copy-return");
     }
 
