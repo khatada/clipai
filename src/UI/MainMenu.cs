@@ -145,7 +145,7 @@ internal sealed partial class PreviewForm
 
 internal sealed partial class TextItemView
 {
-    internal bool CanEditBody => !Processing && difference is null;
+    internal bool CanEditBody => !Processing && difference is null && suggestion is null;
 
     internal void EditMenu(MenuEntries m)
     {
