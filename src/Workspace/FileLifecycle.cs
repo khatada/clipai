@@ -227,6 +227,22 @@ internal sealed partial class PreviewForm
         return info.LastWriteTimeUtc.Ticks != state.LastWriteUtc || info.Length != state.Length;
     }
 
+    internal void ReloadCurrentFile()
+    {
+        if (tabs.SelectedTab is not { } page || !fileStates.TryGetValue(page, out var state) || state.Path is null)
+            return;
+        if (state.Dirty)
+        {
+            var choice = Decide($"「{page.Text}」には保存していない変更があります。\n\n変更を破棄してディスクから再読み込みしますか？");
+            if (choice != DialogResult.Yes)
+            {
+                status.Text = "再読み込みを中止しました";
+                return;
+            }
+        }
+        ReloadPage(page, state);
+    }
+
     private void ReloadPage(TabPage page, TabFileState state)
     {
         if (state.Path is null) return;
@@ -245,7 +261,7 @@ internal sealed partial class PreviewForm
                 picture.ReplaceFromFile(new Bitmap(source));
                 BindFile(page, state.Path, "png", "", dirty: false);
             }
-            status.Text = "外部の変更を再読み込みしました";
+            status.Text = "ディスクから再読み込みしました";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
                                    InvalidDataException or OutOfMemoryException or System.Runtime.InteropServices.ExternalException)
