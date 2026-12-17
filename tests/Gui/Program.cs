@@ -440,7 +440,27 @@ internal static class Program
             var tabs = Find<TabControl>(window);
             var body = Find<TextBox>(tabs.SelectedTab!, box => box.AccessibleName == "本文");
             Equal("alpha\nbeta\n", body.Text.ReplaceLineEndings("\n"), "Open UTF-8 LF text");
-    
+
+            var associatedPage = tabs.SelectedTab!;
+            body.Text = "unsaved in existing tab";
+            var associatedCount = tabs.TabCount;
+            imported = window.ImportFileAsync(path, associate: true);
+            WaitForUi(() => imported.IsCompleted);
+            imported.GetAwaiter().GetResult();
+            Equal(associatedCount, tabs.TabCount, "Opening an associated path does not duplicate its tab");
+            Equal(associatedPage, tabs.SelectedTab, "Opening an associated path focuses its existing tab");
+            Equal("unsaved in existing tab", body.Text, "Opening an associated path preserves unsaved edits");
+
+            imported = window.ImportFileAsync(path);
+            WaitForUi(() => imported.IsCompleted);
+            imported.GetAwaiter().GetResult();
+            Equal(associatedCount + 1, tabs.TabCount, "Opening a work copy still creates a separate tab");
+            Equal(null, window.CurrentFilePath, "Work copy is not associated with the source file");
+            window.FileDecision = _ => DialogResult.No;
+            window.CloseTab(tabs.SelectedIndex);
+            window.FileDecision = null;
+            Equal(associatedPage, tabs.SelectedTab, "Closing the work copy returns to the associated file");
+
             body.Text = "updated\nline\n";
             Application.DoEvents();
             Equal(true, window.IsCurrentFileDirty, "Typing marks the tab dirty");

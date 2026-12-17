@@ -102,6 +102,22 @@ internal sealed partial class PreviewForm
             _ = ImportFileAsync(path, associate: true);
     }
 
+    private bool SelectAssociatedFile(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        foreach (var pair in fileStates)
+        {
+            if (pair.Key.IsDisposed || !tabs.TabPages.Contains(pair.Key) || pair.Value.Path is null ||
+                !string.Equals(pair.Value.Path, fullPath, StringComparison.OrdinalIgnoreCase))
+                continue;
+            tabs.SelectedTab = pair.Key;
+            AddRecent(fullPath);
+            status.Text = $"既に開いています  ·  {Path.GetFileName(fullPath)}";
+            return true;
+        }
+        return false;
+    }
+
     internal void OpenRecent(string path)
     {
         if (!File.Exists(path))
