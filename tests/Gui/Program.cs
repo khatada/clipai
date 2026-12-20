@@ -45,6 +45,7 @@ internal static class Program
         CheckTrace();
         CheckExport();
         CheckFileLifecycle();
+        CheckUtf16FileLifecycle();
         CheckClaudeCode();
         CheckGemini(false);
         CheckGemini(true);
@@ -514,6 +515,64 @@ internal static class Program
             window.CloseTab(tabs.SelectedIndex);
             Equal(null, window.CurrentFilePath, "Discard closes the dirty file tab and leaves a blank draft");
             Console.WriteLine("PASS: open, overwrite, Save As, encoding, conflict, history and safe close");
+        }
+        finally { dir.Delete(true); }
+    }
+
+    private static void CheckUtf16FileLifecycle()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "powershell.log");
+            const string first = "ID-00123\r\n日本語ログ😀\r\n";
+            File.WriteAllText(path, first, new System.Text.UnicodeEncoding(false, true, true));
+
+            using (var window = new PreviewForm(workspaceDirectory: dir.FullName))
+            {
+                window.Show();
+                var opened = window.ImportFileAsync(path, associate: true);
+                WaitForUi(() => opened.IsCompleted);
+                opened.GetAwaiter().GetResult();
+                Application.DoEvents();
+                var tabs = Find<TabControl>(window);
+                WaitForUi(() => tabs.SelectedTab?.Controls.OfType<TextItemView>().Any() == true);
+                var body = Find<TextBox>(tabs.SelectedTab!, box => box.AccessibleName == "本文");
+                Equal(first, body.Text.ReplaceLineEndings("\r\n"), "Open BOM UTF-16LE CRLF log");
+                body.Text = "ID-00123\r\n更新😀\r\n";
+                window.SaveTab();
+                Equal(true, File.ReadAllBytes(path).AsSpan().StartsWith(new byte[] { 0xff, 0xfe }), "Overwrite retains UTF-16LE BOM");
+                window.FileDecision = _ => DialogResult.No;
+                window.Close();
+            }
+
+            using (var restored = new PreviewForm(workspaceDirectory: dir.FullName))
+            {
+                restored.Show();
+                Application.DoEvents();
+                var tabs = Find<TabControl>(restored);
+                WaitForUi(() => tabs.SelectedTab?.Controls.OfType<TextItemView>().Any() == true);
+                var body = Find<TextBox>(tabs.SelectedTab!, box => box.AccessibleName == "本文");
+                Equal("ID-00123\r\n更新😀\r\n", body.Text.ReplaceLineEndings("\r\n"), "Restart restores UTF-16LE file tab");
+                body.Text += "再編集\r\n";
+                restored.SaveTab();
+                var bytes = File.ReadAllBytes(path);
+                Equal(true, bytes.AsSpan().StartsWith(new byte[] { 0xff, 0xfe }), "Second save retains BOM");
+                Equal("ID-00123\r\n更新😀\r\n再編集\r\n",
+                    new System.Text.UnicodeEncoding(false, true, true).GetString(bytes, 2, bytes.Length - 2),
+                    "Second save retains Japanese ASCII emoji and CRLF");
+                restored.FileDecision = _ => DialogResult.No;
+                restored.Close();
+            }
+
+            var broken = Path.Combine(dir.FullName, "broken.log");
+            File.WriteAllBytes(broken, [0xff, 0xfe, 0x41]);
+            bool rejected = false;
+            try { PreviewForm.ReadTextFileAsync(broken).GetAwaiter().GetResult(); }
+            catch (InvalidDataException) { rejected = true; }
+            Equal(true, rejected, "Reject odd-length UTF-16LE without rewriting it");
+            Equal(true, File.ReadAllBytes(broken).SequenceEqual(new byte[] { 0xff, 0xfe, 0x41 }), "Broken input remains untouched");
+            Console.WriteLine("PASS: BOM UTF-16LE open, overwrite, restart, second save and malformed rejection");
         }
         finally { dir.Delete(true); }
     }

@@ -20,6 +20,7 @@ internal sealed partial class PreviewForm
                     var encoding = encodingName switch
                     {
                         "utf-8-bom" => new UTF8Encoding(true, true),
+                        "utf-16le" => new UnicodeEncoding(false, true, true),
                         "shift_jis" => Encoding.GetEncoding(932, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback),
                         _ => new UTF8Encoding(false, true)
                     };

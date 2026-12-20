@@ -35,7 +35,7 @@ internal sealed partial class PreviewForm
         fileStates[page] = new TabFileState
         {
             Path = string.IsNullOrWhiteSpace(restored?.FilePath) ? null : restored.FilePath,
-            EncodingName = restored?.FileEncoding is "utf-8-bom" or "shift_jis" ? restored.FileEncoding : "utf-8",
+            EncodingName = restored?.FileEncoding is "utf-8-bom" or "utf-16le" or "shift_jis" ? restored.FileEncoding : "utf-8",
             NewLine = restored?.FileNewLine == "LF" ? "LF" : "CRLF",
             LastWriteUtc = restored?.FileLastWriteUtc ?? 0,
             Length = restored?.FileLength ?? 0,
@@ -85,7 +85,7 @@ internal sealed partial class PreviewForm
             return;
         var name = state.Path is null ? "未保存" : Path.GetFileName(state.Path);
         var format = View(page) is ImageItemView ? "PNG" :
-            state.EncodingName switch { "utf-8-bom" => "UTF-8 BOM", "shift_jis" => "Shift_JIS", _ => "UTF-8" };
+            state.EncodingName switch { "utf-8-bom" => "UTF-8 BOM", "utf-16le" => "UTF-16LE BOM", "shift_jis" => "Shift_JIS", _ => "UTF-8" };
         status.Text = $"{(state.Dirty ? "● " : "")}{name}  ·  {format}{(View(page) is TextItemView ? "  ·  " + state.NewLine : "")}";
         page.ToolTipText = state.Path ?? page.Text;
     }
@@ -95,7 +95,7 @@ internal sealed partial class PreviewForm
         using var dialog = new OpenFileDialog
         {
             Title = "ファイルを開く", Multiselect = true, RestoreDirectory = true,
-            Filter = "対応ファイル|*.txt;*.md;*.markdown;*.json;*.csv;*.png;*.jpg;*.jpeg|テキスト|*.txt;*.md;*.markdown;*.json;*.csv|画像|*.png;*.jpg;*.jpeg"
+            Filter = "対応ファイル|*.txt;*.log;*.md;*.markdown;*.json;*.csv;*.png;*.jpg;*.jpeg|テキスト|*.txt;*.log;*.md;*.markdown;*.json;*.csv|画像|*.png;*.jpg;*.jpeg"
         };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         foreach (var path in dialog.FileNames)
@@ -392,6 +392,13 @@ internal sealed partial class PreviewForm
         {
             text = new UTF8Encoding(true, true).GetString(bytes, 3, bytes.Length - 3);
             encoding = "utf-8-bom";
+        }
+        else if (bytes.AsSpan().StartsWith(new byte[] { 0xFF, 0xFE }))
+        {
+            if ((bytes.Length - 2) % 2 != 0)
+                throw new InvalidDataException("壊れたUTF-16LEファイルは開けません。");
+            text = new UnicodeEncoding(false, true, true).GetString(bytes, 2, bytes.Length - 2);
+            encoding = "utf-16le";
         }
         else
         {

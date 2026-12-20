@@ -74,6 +74,7 @@ internal sealed partial class PreviewForm
             var encoding = m.Sub("文字コード");
             encoding.Add("UTF-8", () => SetFileEncoding("utf-8"), enabled: Editor() is not null, check: FileEncodingIs("utf-8"));
             encoding.Add("UTF-8 (BOM付き)", () => SetFileEncoding("utf-8-bom"), enabled: Editor() is not null, check: FileEncodingIs("utf-8-bom"));
+            encoding.Add("UTF-16 LE (BOM付き)", () => SetFileEncoding("utf-16le"), enabled: Editor() is not null, check: FileEncodingIs("utf-16le"));
             encoding.Add("Shift_JIS", () => SetFileEncoding("shift_jis"), enabled: Editor() is not null, check: FileEncodingIs("shift_jis"));
             var newline = m.Sub("改行コード");
             newline.Add("CRLF (Windows)", () => SetFileNewLine("CRLF"), enabled: Editor() is not null, check: FileNewLineIs("CRLF"));
