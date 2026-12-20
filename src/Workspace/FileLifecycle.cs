@@ -95,7 +95,7 @@ internal sealed partial class PreviewForm
         using var dialog = new OpenFileDialog
         {
             Title = "ファイルを開く", Multiselect = true, RestoreDirectory = true,
-            Filter = "対応ファイル|*.txt;*.md;*.markdown;*.json;*.csv;*.png;*.jpg;*.jpeg|テキスト|*.txt;*.md;*.markdown;*.json;*.csv|画像|*.png;*.jpg;*.jpeg"
+            Filter = "対応ファイル|*.txt;*.log;*.md;*.markdown;*.json;*.csv;*.png;*.jpg;*.jpeg|テキスト|*.txt;*.log;*.md;*.markdown;*.json;*.csv|画像|*.png;*.jpg;*.jpeg"
         };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         foreach (var path in dialog.FileNames)

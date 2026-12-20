@@ -142,7 +142,7 @@ internal sealed partial class PreviewForm
         {
             var extension = Path.GetExtension(path).ToLowerInvariant();
             var image = extension is ".png" or ".jpg" or ".jpeg";
-            if (!image && extension is not (".txt" or ".md" or ".markdown" or ".json" or ".csv"))
+            if (!image && extension is not (".txt" or ".log" or ".md" or ".markdown" or ".json" or ".csv"))
             {
                 status.Text = "未対応のファイル形式です";
                 return;
