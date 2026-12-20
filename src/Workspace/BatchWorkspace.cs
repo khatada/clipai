@@ -202,7 +202,15 @@ internal sealed partial class PreviewForm
     private readonly PreviousClipboard clipboardUndo = new();
     internal void WriteClipboard(Action write, bool temporary)
     {
-        clipboardUndo.Write(write, temporary);
+        clipboardUndo.Write(() =>
+        {
+            write();
+            if (temporary && !ClipboardPrivacy.ProtectCurrentItem())
+            {
+                try { Clipboard.Clear(); } catch (ExternalException) { }
+                throw new InvalidOperationException("一時タブの履歴除外を設定できませんでした。");
+            }
+        }, temporary);
     }
 
     private void RestoreClipboard()

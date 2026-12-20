@@ -971,6 +971,7 @@ internal static class Program
                 picture.CopyImage();
                 using var masked = new Bitmap(Clipboard.GetImage()!);
                 Equal(Color.Black.ToArgb(), masked.GetPixel(15, 15).ToArgb(), "Copy masked pixels");
+                Equal(true, ClipboardPrivacy.IsProtected(), "Private image excludes history and cloud sync");
                 window.Detach(page);
                 body.AppendText(" detached");
                 window.Close();
@@ -984,6 +985,20 @@ internal static class Program
             previous.Write(() => Clipboard.SetText("after"), false);
             Equal(true, previous.Restore(), "Restore clipboard");
             Equal("before", Clipboard.GetText(), "Prior text");
+
+            Clipboard.SetText("normal");
+            window.WriteClipboard(() => Clipboard.SetText("通常タブ"), false);
+            Equal(false, ClipboardPrivacy.IsProtected(), "Normal copies follow Windows history settings");
+            window.WriteClipboard(() => Clipboard.SetText("一時タブの合成本文"), true);
+            Equal("一時タブの合成本文", Clipboard.GetText(), "Private text remains pasteable");
+            Equal(true, ClipboardPrivacy.IsProtected(), "Private text excludes history and cloud sync");
+            var privateData = new DataObject();
+            privateData.SetText("書式付きの一時本文", TextDataFormat.UnicodeText);
+            privateData.SetData(DataFormats.Html, "<b>書式付きの一時本文</b>");
+            window.WriteClipboard(() => Clipboard.SetDataObject(privateData, true), true);
+            Equal("書式付きの一時本文", Clipboard.GetText(), "Private formatted text remains pasteable");
+            Equal(true, Clipboard.ContainsText(TextDataFormat.Html), "Private HTML format remains available");
+            Equal(true, ClipboardPrivacy.IsProtected(), "Private formatted text excludes history and cloud sync");
         }
         finally { Directory.Delete(dir, true); }
     }
