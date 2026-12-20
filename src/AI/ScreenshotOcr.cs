@@ -18,10 +18,14 @@ internal static class ScreenshotOcr
             Do not infer missing text or add commentary or Markdown fences.
             Return empty text if nothing is readable.
             """;
+        if (settings.BusinessMode) AiTrace.ExcludeCurrentOperation();
         if (settings.UseClaudeCode)
+        {
+            if (settings.BusinessMode) settings.ResolveApprovedUrl();
             return await ClaudeCode.OcrAsync(png, prompt, token).ConfigureAwait(false);
+        }
 
-        var endpoint = settings.ResolveUrl();
+        var endpoint = settings.ResolveApprovedUrl();
         var key = settings.ResolveApiKey(endpoint);
         var model = settings.Model.Length == 0 ? settings.DefaultModel : settings.Model;
         if (settings.Provider != LlmProvider.CustomGemini && string.IsNullOrWhiteSpace(model))

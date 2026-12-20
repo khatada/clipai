@@ -9,6 +9,8 @@ internal sealed class SettingsDialog : Form
     private readonly TextBox model = new() { Dock = DockStyle.Fill, AccessibleName = "モデル" };
     private readonly TextBox apiKey = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true, AccessibleName = "APIキー" };
     private readonly CheckBox clearKey = new() { Text = "保存済みのキーを削除", AutoSize = true };
+    private readonly CheckBox businessMode = new() { Text = "業務モード（許可した社内APIだけに送信）", AutoSize = true };
+    private readonly TextBox approvedEndpoint = new() { Dock = DockStyle.Fill, AccessibleName = "業務モード許可URL" };
     private readonly TextBox savedInstruction = new() { Dock = DockStyle.Fill, AccessibleName = "定型指示", Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, MinimumSize = new Size(0, 78) };
     private readonly Label validation = new() { AutoSize = true, MaximumSize = new Size(480, 0) };
 
@@ -58,6 +60,8 @@ internal sealed class SettingsDialog : Form
         model.Text = UseCli() ? "" : current.Llm.Model;
         savedInstruction.Text = current.SavedInstruction;
         clearKey.Visible = current.Llm.ApiKey.Length > 0;
+        businessMode.Checked = current.Llm.BusinessMode;
+        approvedEndpoint.Text = current.Llm.ApprovedEndpoint;
 
         var pages = new TabControl { Dock = DockStyle.Fill, Padding = new Point(22, 7) };
         TableLayoutPanel Page(string title)
@@ -118,6 +122,8 @@ internal sealed class SettingsDialog : Form
         AddRow(ai, "モデル", model);
         AddRow(ai, "APIキー", apiKey);
         AddRow(ai, "", clearKey);
+        AddRow(ai, "安全", businessMode);
+        AddRow(ai, "許可URL", approvedEndpoint);
         AddRow(ai, "定型指示\n1行につき1件", savedInstruction);
         AddRow(ai, "完了動作", new Label
         {
@@ -155,6 +161,7 @@ internal sealed class SettingsDialog : Form
             url.Enabled = !UseCli() && provider.SelectedIndex != (int)LlmProvider.Gemini;
             model.Enabled = url.Enabled && provider.SelectedIndex != (int)LlmProvider.CustomGemini;
             apiKey.Enabled = !UseCli() && !clearKey.Checked;
+            approvedEndpoint.Enabled = businessMode.Checked;
             clearKey.Visible = !UseCli() && current.Llm.ApiKey.Length > 0;
             if (UseCli())
             {
@@ -182,12 +189,15 @@ internal sealed class SettingsDialog : Form
         };
         url.TextChanged += (_, _) => RefreshHints();
         clearKey.CheckedChanged += (_, _) => RefreshHints();
+        businessMode.CheckedChanged += (_, _) => RefreshHints();
         ok.Click += (_, _) =>
         {
             var input = UseCli() ? current.Llm : Input();
             try
             {
-                if (!UseCli()) input.ResolveUrl();
+                input = input with { UseClaudeCode = UseCli(), BusinessMode = businessMode.Checked,
+                    ApprovedEndpoint = approvedEndpoint.Text.Trim() };
+                input.ResolveApprovedUrl();
                 if (!UseCli() && input.Provider != LlmProvider.CustomGemini && input.Model.Length == 0 && input.DefaultModel.Length == 0)
                     throw new InvalidOperationException("モデル名を入力してください。");
             }
@@ -206,7 +216,8 @@ internal sealed class SettingsDialog : Form
                 Wrap = wrap.Checked, LineNumbers = lines.Checked, TabColumns = (int)tabWidth.Value,
                 BodyFont = family.Length == 0 && points.Value != current.Points ? Font.Name : family, Points = (int)points.Value,
                 Position = current.Position, CopyMode = copyMode.SelectedIndex, HideSelectionTools = !selection.Checked,
-                Llm = input with { ApiKey = UseCli() ? current.Llm.ApiKey : key, UseClaudeCode = UseCli() },
+                Llm = input with { ApiKey = UseCli() ? current.Llm.ApiKey : key, UseClaudeCode = UseCli(),
+                    BusinessMode = businessMode.Checked, ApprovedEndpoint = approvedEndpoint.Text.Trim() },
                 SavedInstruction = string.Join(Environment.NewLine, savedInstruction.Lines.Select(line => line.Trim()).Where(line => line.Length > 0).Distinct())
             };
             DialogResult = DialogResult.OK;

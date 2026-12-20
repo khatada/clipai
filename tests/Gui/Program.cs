@@ -48,6 +48,7 @@ internal static class Program
         CheckClaudeCode();
         CheckGemini(false);
         CheckGemini(true);
+        CheckBusinessMode();
         Clipboard.SetText("元の文章");
         var requests = new List<string>();
         var delayedText = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1186,6 +1187,91 @@ internal static class Program
             Environment.SetEnvironmentVariable("PATH", path);
             directory.Delete(true);
         }
+    }
+
+    private static void CheckBusinessMode()
+    {
+        const string approved = "https://internal.example.invalid/v1/responses";
+        var settings = new LlmSettings(LlmProvider.Compatible, approved, "internal-model")
+        {
+            BusinessMode = true,
+            ApprovedEndpoint = approved
+        };
+        Equal(approved, settings.ResolveApprovedUrl().AbsoluteUri, "Exact approved endpoint");
+        foreach (var candidate in new[]
+        {
+            "http://internal.example.invalid/v1/responses",
+            "https://other.example.invalid/v1/responses",
+            "https://internal.example.invalid:444/v1/responses",
+            "https://internal.example.invalid/v1/other",
+            approved + "?route=other"
+        })
+        {
+            bool rejected = false;
+            try { (settings with { Url = candidate }).ResolveApprovedUrl(); }
+            catch (InvalidOperationException) { rejected = true; }
+            Equal(true, rejected, "Reject endpoint mismatch: " + candidate);
+        }
+
+        var cli = settings with { UseClaudeCode = true };
+        bool cliRejected = false;
+        try { PatchAgent.EditAsync("業務情報", "校正", cli, default).GetAwaiter().GetResult(); }
+        catch (InvalidOperationException) { cliRejected = true; }
+        Equal(true, cliRejected, "Business mode rejects CLI before process launch");
+
+        using var never = new HttpClient(new NeverCalledHandler());
+        bool textRejected = false;
+        try
+        {
+            PatchAgent.EditAsync("業務情報", "校正", settings with { Url = "https://outside.invalid/v1/responses" },
+                default, never).GetAwaiter().GetResult();
+        }
+        catch (InvalidOperationException) { textRejected = true; }
+        Equal(true, textRejected, "Text endpoint denied before HTTP");
+        bool imageRejected = false;
+        try
+        {
+            ScreenshotOcr.ReadAsync([1, 2, 3], settings with { Url = "https://outside.invalid/v1/responses" },
+                default, never).GetAwaiter().GetResult();
+        }
+        catch (InvalidOperationException) { imageRejected = true; }
+        Equal(true, imageRejected, "OCR endpoint denied before HTTP");
+
+        using var redirect = new HttpClient(new RedirectHandler());
+        bool redirectRejected = false;
+        try { PatchAgent.EditAsync("業務情報", "校正", settings, default, redirect).GetAwaiter().GetResult(); }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 302")) { redirectRejected = true; }
+        Equal(true, redirectRejected, "Business request never follows redirect response");
+
+        using var dialog = new SettingsDialog(new AppSettings { Llm = settings }, () => "");
+        dialog.Show();
+        Equal(true, Find<CheckBox>(dialog, box => box.Text.StartsWith("業務モード")).Checked, "Business mode shown");
+        Equal(approved, Find<TextBox>(dialog, box => box.AccessibleName == "業務モード許可URL").Text, "Approved URL shown");
+        dialog.AcceptButton!.PerformClick();
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var ini = Path.Combine(folder.FullName, "settings.ini");
+            dialog.SelectedSettings.Save(ini);
+            Equal(settings, AppSettings.Load(ini)!.Llm, "Business policy persists");
+        }
+        finally { folder.Delete(true); }
+        Console.WriteLine("PASS: business mode exact HTTPS gate, CLI/text/OCR denial and INI");
+    }
+
+    private sealed class NeverCalledHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            throw new Exception("Denied business endpoint reached HTTP transport");
+    }
+
+    private sealed class RedirectHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Redirect)
+            {
+                Headers = { Location = new Uri("https://outside.invalid/v1/responses") }
+            });
     }
 
     private static void CheckWorkspaceCommands()
