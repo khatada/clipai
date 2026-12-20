@@ -534,7 +534,10 @@ internal static class Program
                 var opened = window.ImportFileAsync(path, associate: true);
                 WaitForUi(() => opened.IsCompleted);
                 opened.GetAwaiter().GetResult();
-                var body = Find<TextBox>(Find<TabControl>(window).SelectedTab!, box => box.AccessibleName == "本文");
+                Application.DoEvents();
+                var tabs = Find<TabControl>(window);
+                WaitForUi(() => tabs.SelectedTab?.Controls.OfType<TextItemView>().Any() == true);
+                var body = Find<TextBox>(tabs.SelectedTab!, box => box.AccessibleName == "本文");
                 Equal(first, body.Text.ReplaceLineEndings("\r\n"), "Open BOM UTF-16LE CRLF log");
                 body.Text = "ID-00123\r\n更新😀\r\n";
                 window.SaveTab();
@@ -547,7 +550,9 @@ internal static class Program
             {
                 restored.Show();
                 Application.DoEvents();
-                var body = Find<TextBox>(Find<TabControl>(restored).SelectedTab!, box => box.AccessibleName == "本文");
+                var tabs = Find<TabControl>(restored);
+                WaitForUi(() => tabs.SelectedTab?.Controls.OfType<TextItemView>().Any() == true);
+                var body = Find<TextBox>(tabs.SelectedTab!, box => box.AccessibleName == "本文");
                 Equal("ID-00123\r\n更新😀\r\n", body.Text.ReplaceLineEndings("\r\n"), "Restart restores UTF-16LE file tab");
                 body.Text += "再編集\r\n";
                 restored.SaveTab();
