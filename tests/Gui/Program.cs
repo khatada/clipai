@@ -986,16 +986,17 @@ internal static class Program
             Equal(true, previous.Restore(), "Restore clipboard");
             Equal("before", Clipboard.GetText(), "Prior text");
 
+            using var copyWindow = new PreviewForm(workspaceDirectory: dir);
             Clipboard.SetText("normal");
-            window.WriteClipboard(() => Clipboard.SetText("通常タブ"), false);
+            copyWindow.WriteClipboard(() => Clipboard.SetText("通常タブ"), false);
             Equal(false, ClipboardPrivacy.IsProtected(), "Normal copies follow Windows history settings");
-            window.WriteClipboard(() => Clipboard.SetText("一時タブの合成本文"), true);
+            copyWindow.WriteClipboard(() => Clipboard.SetText("一時タブの合成本文"), true);
             Equal("一時タブの合成本文", Clipboard.GetText(), "Private text remains pasteable");
             Equal(true, ClipboardPrivacy.IsProtected(), "Private text excludes history and cloud sync");
             var privateData = new DataObject();
             privateData.SetText("書式付きの一時本文", TextDataFormat.UnicodeText);
             privateData.SetData(DataFormats.Html, "<b>書式付きの一時本文</b>");
-            window.WriteClipboard(() => Clipboard.SetDataObject(privateData, true), true);
+            copyWindow.WriteClipboard(() => Clipboard.SetDataObject(privateData, true), true);
             Equal("書式付きの一時本文", Clipboard.GetText(), "Private formatted text remains pasteable");
             Equal(true, Clipboard.ContainsText(TextDataFormat.Html), "Private HTML format remains available");
             Equal(true, ClipboardPrivacy.IsProtected(), "Private formatted text excludes history and cloud sync");
