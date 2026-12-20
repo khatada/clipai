@@ -16,8 +16,8 @@ internal static class PatchAgent
         if (settings.BusinessMode) AiTrace.ExcludeCurrentOperation();
         if (settings.UseClaudeCode)
         {
-            settings.ResolveApprovedUrl();
-            throw new InvalidOperationException("業務モードではClaude Code CLIを使用できません。");
+            if (settings.BusinessMode) settings.ResolveApprovedUrl();
+            return await ClaudeCode.EditAsync(original, instruction, question, cancellationToken).ConfigureAwait(false);
         }
 
         var url = settings.ResolveApprovedUrl();

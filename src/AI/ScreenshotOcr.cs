@@ -21,8 +21,8 @@ internal static class ScreenshotOcr
         if (settings.BusinessMode) AiTrace.ExcludeCurrentOperation();
         if (settings.UseClaudeCode)
         {
-            settings.ResolveApprovedUrl();
-            throw new InvalidOperationException("業務モードではClaude Code CLIを使用できません。");
+            if (settings.BusinessMode) settings.ResolveApprovedUrl();
+            return await ClaudeCode.OcrAsync(png, prompt, token).ConfigureAwait(false);
         }
 
         var endpoint = settings.ResolveApprovedUrl();
