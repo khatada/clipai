@@ -1331,7 +1331,52 @@ internal static class Program
             Equal(settings, AppSettings.Load(ini)!.Llm, "Business policy persists");
         }
         finally { folder.Delete(true); }
+        CheckBusinessPersistence();
         Console.WriteLine("PASS: business mode exact HTTPS gate, CLI/text/OCR denial and INI");
+    }
+
+    private static void CheckBusinessPersistence()
+    {
+        var directory = Directory.CreateTempSubdirectory("clipai-business-persistence-");
+        try
+        {
+            var snapshotPath = Path.Combine(directory.FullName, WorkspaceStore.SnapshotFileName);
+            using (var store = new WorkspaceStore(directory.FullName))
+                store.Save(new WorkspaceSnapshot(0, 2,
+                    [new WorkspaceItem("以前の作業", "以前の原文", "", "以前の保存内容", true, null)]));
+            var original = File.ReadAllText(snapshotPath);
+            new AppSettings { Llm = new LlmSettings { BusinessMode = true } }
+                .Save(Path.Combine(directory.FullName, AppSettings.FileName));
+
+            Clipboard.SetText("業務モードの合成本文");
+            using (var window = new PreviewForm(workspaceDirectory: directory.FullName))
+            {
+                window.Show();
+                Application.DoEvents();
+                var tabs = Find<TabControl>(window);
+                Equal(1, tabs.TabCount, "Business mode does not restore prior workspace tabs");
+                var editor = Find<TextBox>(tabs.SelectedTab!, box => box.AccessibleName == "本文");
+                Equal("業務モードの合成本文", editor.Text, "Business mode keeps current in-memory draft");
+                PasteResult(editor, "保存しない追記");
+                using (var image = new Bitmap(24, 24))
+                {
+                    Clipboard.SetImage(image);
+                    window.ImportClipboard(false);
+                }
+                Equal(2, tabs.TabCount, "Business image remains available in memory");
+                window.FileDecision = _ => DialogResult.No;
+                window.CloseTab(tabs.SelectedIndex);
+                window.CloseTab(tabs.SelectedIndex);
+                Equal(0, tabs.TabCount, "Business draft can be closed");
+                window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.T);
+                Equal(0, tabs.TabCount, "Business mode does not retain closed-tab content");
+                window.Close();
+            }
+
+            Equal(original, File.ReadAllText(snapshotPath), "Business mode leaves existing snapshot unchanged");
+            Equal(0, Directory.EnumerateFiles(directory.FullName, "*.png").Count(), "Business mode creates no image persistence");
+        }
+        finally { directory.Delete(true); }
     }
 
     private sealed class NeverCalledHandler : HttpMessageHandler

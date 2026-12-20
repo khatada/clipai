@@ -6,6 +6,7 @@ internal sealed partial class PreviewForm : Form
 {
     private readonly EditorTabs tabs = new() { Dock = DockStyle.Fill };
     private readonly string? settingsPath;
+    private readonly string? workspaceDirectory;
     private AppSettings appearance = new();
     private bool migrateAppearance;
     private readonly FlowLayoutPanel tools = new() { Dock = DockStyle.Top, AutoSize = true };
@@ -38,6 +39,7 @@ internal sealed partial class PreviewForm : Form
         this.editText = editText ?? ((text, instruction, token) => PatchAgent.EditAsync(text, instruction, appearance.Llm, token));
         this.beforeWorkspaceSave = beforeWorkspaceSave;
         this.readImageText = readImageText ?? ((png, settings, token) => ScreenshotOcr.ReadAsync(png, settings, token));
+        this.workspaceDirectory = workspaceDirectory;
         settingsPath = workspaceDirectory is null ? null : Path.Combine(workspaceDirectory, AppSettings.FileName);
         Text = "ClipAI";
         Font = WindowAppearance.UiFont;
@@ -213,6 +215,7 @@ internal sealed partial class PreviewForm : Form
         {
             var old = appearance;
             appearance = dialog.SelectedSettings;
+            ApplyWorkspacePolicy(old.Llm.BusinessMode);
             bool displayChanged = (old.Wrap, old.LineNumbers, old.BodyFont, old.Points, old.TabColumns) !=
                 (appearance.Wrap, appearance.LineNumbers, appearance.BodyFont, appearance.Points, appearance.TabColumns);
             ApplyAppearance();
@@ -468,6 +471,13 @@ internal sealed partial class PreviewForm : Form
         if (directory is null)
             return false;
 
+        if (appearance.Llm.BusinessMode)
+        {
+            workspaceReady = true;
+            ShowSaveStatus("業務モード: 自動保存・復元は無効です（既存データは保持）");
+            return false;
+        }
+
 
         try
         {
@@ -570,7 +580,7 @@ internal sealed partial class PreviewForm : Form
 
     private void ScheduleWorkspaceSave()
     {
-        if (!workspaceReady)
+        if (!workspaceReady || appearance.Llm.BusinessMode)
             return;
 
         workspaceDirty = true;
@@ -633,7 +643,7 @@ internal sealed partial class PreviewForm : Form
 
     private Task<bool>? StartWorkspaceSave()
     {
-        if (!workspaceDirty || workspace is not { } store || savingWorkspace is not null)
+        if (appearance.Llm.BusinessMode || !workspaceDirty || workspace is not { } store || savingWorkspace is not null)
             return null;
 
         var items = new List<WorkspaceItem>(tabs.TabCount);
@@ -712,5 +722,38 @@ internal sealed partial class PreviewForm : Form
     {
         saveStatus.Text = message;
         saveStatus.Visible = true;
+    }
+
+    private void ApplyWorkspacePolicy(bool wasBusinessMode)
+    {
+        if (wasBusinessMode == appearance.Llm.BusinessMode || workspaceDirectory is null)
+            return;
+
+        if (appearance.Llm.BusinessMode)
+        {
+            saveTimer.Stop();
+            if (savingWorkspace is { } pending)
+                CompleteWorkspaceSave(pending);
+            workspaceDirty = false;
+            canRetrySave = false;
+            workspace?.Dispose();
+            workspace = null;
+            savedImages.Clear();
+            ClearClosed(false);
+            ShowSaveStatus("業務モード: 自動保存・復元は無効です（既存データは保持）");
+            return;
+        }
+
+        try
+        {
+            workspace = new WorkspaceStore(workspaceDirectory);
+            saveStatus.Visible = false;
+            ScheduleWorkspaceSave();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            workspace = null;
+            ShowSaveStatus("自動保存を再開できませんでした。");
+        }
     }
 }
