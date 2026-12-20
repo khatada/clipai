@@ -1364,6 +1364,7 @@ internal static class Program
                     window.ImportClipboard(false);
                 }
                 Equal(2, tabs.TabCount, "Business image remains available in memory");
+                window.FileDecision = _ => DialogResult.No;
                 window.CloseTab(tabs.SelectedIndex);
                 window.CloseTab(tabs.SelectedIndex);
                 Equal(0, tabs.TabCount, "Business draft can be closed");
