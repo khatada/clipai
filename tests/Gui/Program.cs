@@ -1364,8 +1364,8 @@ internal static class Program
                     window.ImportClipboard(false);
                 }
                 Equal(2, tabs.TabCount, "Business image remains available in memory");
-                window.WorkspaceKey(Keys.Control | Keys.W);
-                window.WorkspaceKey(Keys.Control | Keys.W);
+                window.CloseTab(tabs.SelectedIndex);
+                window.CloseTab(tabs.SelectedIndex);
                 Equal(0, tabs.TabCount, "Business draft can be closed");
                 window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.T);
                 Equal(0, tabs.TabCount, "Business mode does not retain closed-tab content");
