@@ -13,10 +13,14 @@ internal static class PatchAgent
     public static async Task<string> EditAsync(string original, string instruction, LlmSettings settings,
         CancellationToken cancellationToken, HttpClient? client = null, bool question = false)
     {
+        if (settings.BusinessMode) AiTrace.ExcludeCurrentOperation();
         if (settings.UseClaudeCode)
-            return await ClaudeCode.EditAsync(original, instruction, question, cancellationToken).ConfigureAwait(false);
+        {
+            settings.ResolveApprovedUrl();
+            throw new InvalidOperationException("業務モードではClaude Code CLIを使用できません。");
+        }
 
-        var url = settings.ResolveUrl();
+        var url = settings.ResolveApprovedUrl();
         var key = settings.ResolveApiKey(url);
         if (string.IsNullOrWhiteSpace(key) && settings.Provider != LlmProvider.Compatible)
             throw new InvalidOperationException("設定画面で選択したLLMプロバイダのAPIキーを入力してください。");
