@@ -75,7 +75,7 @@ internal sealed partial class PreviewForm
     {
         ForgetLinks(page);
         origins.Remove(page);
-        if (Temporary(page)) return;
+        if (Temporary(page) || appearance.Llm.BusinessMode) return;
         var view = page.Controls.Count > 0 ? page.Controls[0] : null;
         if (view is TextItemView text)
             closed.Add((CaptureFileState(page, text.CaptureWorkspaceItem(page.Text)), null));
