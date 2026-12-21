@@ -10,6 +10,7 @@ internal sealed partial class TextItemView
     private FlowLayoutPanel? findBar;
     private Action<bool>? navigate;
     private Font? editorFont;
+    private string? importedHtml;
     private int tabColumns = 4;
     internal bool IsTemporary;
     internal PreviewForm? OwnerWindow;
@@ -61,6 +62,7 @@ internal sealed partial class TextItemView
     internal void OfferFormats(string plain, IReadOnlyDictionary<string, string> formats)
     {
         if (formats.Count == 0) return;
+        formats.TryGetValue(DataFormats.Html, out importedHtml);
         var button = new IconButton("\uE8D2", "取り込み形式を切り替え");
         button.SetDescription("同じクリップボード項目のテキスト・HTML・RTFを切り替え");
         button.Click += (_, _) =>
@@ -94,6 +96,14 @@ internal sealed partial class TextItemView
             menu.Show(button, 0, button.Height);
         };
         ActionBar.Controls.Add(button);
+    }
+
+    internal void ConvertImportedHtmlToMarkdown()
+    {
+        if (Processing || difference is not null || suggestion is not null || string.IsNullOrEmpty(importedHtml)) return;
+        var converted = ClipboardFormatText.HtmlToMarkdown(importedHtml);
+        if (converted == result.Text) { status.Text = "Markdownへの変換結果は同じです"; return; }
+        ShowSuggestion(result.Text, converted, "HTMLをローカルでMarkdown化", 0, 0, CompletionAction.Stay, local: true);
     }
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]

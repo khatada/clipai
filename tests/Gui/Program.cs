@@ -821,6 +821,21 @@ internal static class Program
         Equal("見出し" + Environment.NewLine + "• 項目 & 詳細",
             ClipboardFormatText.FromHtml("<h1>見出し</h1><ul><li>項目 &amp; 詳細</li></ul>"), "HTML clipboard text");
         Equal("bold", ClipboardFormatText.FromRtf(@"{\rtf1\ansi \b bold\b0}"), "RTF clipboard text");
+        const string richHtml = "<ul><li><strong>重要</strong></li><li><a href=\"https://example.com/path?q=1\">資料</a></li></ul>";
+        Equal("- **重要**" + Environment.NewLine + "- [資料](https://example.com/path?q=1)",
+            ClipboardFormatText.HtmlToMarkdown(richHtml), "HTML structure converts to Markdown locally");
+        Clipboard.SetText("変換前のクリップボード");
+        using (var local = new TextItemView("重要 資料", (_, _, _) => throw new InvalidOperationException("AI must not run")))
+        {
+            local.CreateControl();
+            local.OfferFormats("重要 資料", new Dictionary<string, string> { [DataFormats.Html] = richHtml });
+            local.ConvertImportedHtmlToMarkdown();
+            Equal(true, local.Body.StartsWith("- **重要**", StringComparison.Ordinal), "Local Markdown is reviewed as a suggestion");
+            Equal("変換前のクリップボード", Clipboard.GetText(), "Local review does not overwrite clipboard");
+            Equal(true, local.HandleShortcut(Keys.Escape), "Escape rejects local Markdown review");
+            Equal("重要 資料", local.Body, "Reject keeps the imported body unchanged");
+            Equal("変換前のクリップボード", Clipboard.GetText(), "Reject keeps clipboard unchanged");
+        }
         var (lines, _) = TextDiff.Compare("今日😀は晴れ", "明日😃は晴れ");
         var details = InlineDiff.Compare(lines);
         Equal(true, details.Contains(new InlineDiff.Span(0, 2, 2)), "Whole emoji removed");

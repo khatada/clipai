@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 
 internal static class ClipboardFormatText
@@ -16,6 +17,84 @@ internal static class ClipboardFormatText
 
     internal static string FromHtml(string value)
     {
+        var fragment = HtmlFragment(value);
+        fragment = Regex.Replace(fragment, @"<(br|/p|/div|/li|/tr|/h[1-6])\b[^>]*>", Environment.NewLine,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        fragment = Regex.Replace(fragment, @"<li\b[^>]*>", "• ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        fragment = Regex.Replace(fragment, @"<[^>]+>", "", RegexOptions.CultureInvariant);
+        return WebUtility.HtmlDecode(fragment).ReplaceLineEndings(Environment.NewLine).Trim();
+    }
+
+    internal static string HtmlToMarkdown(string value)
+    {
+        var html = Regex.Replace(HtmlFragment(value), @"<(script|style)\b[^>]*>[\s\S]*?</\1\s*>", "",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var output = new StringBuilder();
+        var lists = new Stack<(bool Ordered, int Index)>();
+        var links = new Stack<string>();
+        static bool IsTag(string token, string name, bool closing = false) =>
+            Regex.IsMatch(token, $@"^<\s*{(closing ? "/" : "")}{name}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        void NewLine()
+        {
+            while (output.Length > 0 && output[^1] == ' ') output.Length--;
+            if (output.Length > 0 && output[^1] != '\n') output.Append('\n');
+        }
+        foreach (Match match in Regex.Matches(html, @"<[^>]*>|[^<]+", RegexOptions.CultureInvariant))
+        {
+            var token = match.Value;
+            if (token[0] != '<')
+            {
+                var text = Regex.Replace(WebUtility.HtmlDecode(token).Replace('\u00a0', ' '), @"\s+", " ", RegexOptions.CultureInvariant);
+                if (text.Length > 0 && !(text == " " && (output.Length == 0 || output[^1] is '\n' or ' '))) output.Append(text);
+                continue;
+            }
+            if (IsTag(token, "br")) { NewLine(); continue; }
+            if (IsTag(token, "ul")) { lists.Push((false, 0)); NewLine(); continue; }
+            if (IsTag(token, "ol")) { lists.Push((true, 0)); NewLine(); continue; }
+            if (IsTag(token, "ul", true) || IsTag(token, "ol", true)) { if (lists.Count > 0) lists.Pop(); NewLine(); continue; }
+            if (IsTag(token, "li"))
+            {
+                NewLine();
+                if (lists.Count == 0) lists.Push((false, 0));
+                var list = lists.Pop(); list.Index++; lists.Push(list);
+                output.Append(new string(' ', Math.Max(0, lists.Count - 1) * 2));
+                output.Append(list.Ordered ? $"{list.Index}. " : "- ");
+                continue;
+            }
+            if (IsTag(token, "li", true)) { NewLine(); continue; }
+            if (IsTag(token, "strong") || IsTag(token, "b")) { output.Append("**"); continue; }
+            if (IsTag(token, "strong", true) || IsTag(token, "b", true)) { output.Append("**"); continue; }
+            if (IsTag(token, "em") || IsTag(token, "i")) { output.Append('*'); continue; }
+            if (IsTag(token, "em", true) || IsTag(token, "i", true)) { output.Append('*'); continue; }
+            if (IsTag(token, "a"))
+            {
+                var href = Regex.Match(token, @"\bhref\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)'|(?<v>[^\s>]+))",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Groups["v"].Value;
+                links.Push(WebUtility.HtmlDecode(href)); output.Append('['); continue;
+            }
+            if (IsTag(token, "a", true))
+            {
+                var href = links.Count > 0 ? links.Pop() : "";
+                output.Append("](").Append(href.Replace("\\", "\\\\").Replace(")", "\\)")).Append(')');
+                continue;
+            }
+            var heading = Regex.Match(token, @"^<\s*(/?)h([1-6])\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (heading.Success)
+            {
+                NewLine();
+                if (heading.Groups[1].Length == 0) output.Append(new string('#', int.Parse(heading.Groups[2].Value))).Append(' ');
+                continue;
+            }
+            if (Regex.IsMatch(token, @"^<\s*/?\s*(p|div|blockquote)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) NewLine();
+        }
+        var result = output.ToString().ReplaceLineEndings("\n");
+        result = Regex.Replace(result, @"[ \t]+\n", "\n", RegexOptions.CultureInvariant);
+        result = Regex.Replace(result, @"\n{3,}", "\n\n", RegexOptions.CultureInvariant);
+        return result.Trim().ReplaceLineEndings(Environment.NewLine);
+    }
+
+    private static string HtmlFragment(string value)
+    {
         var fragment = value;
         var marker = value.IndexOf("<!--StartFragment-->", StringComparison.OrdinalIgnoreCase);
         if (marker >= 0)
@@ -24,10 +103,6 @@ internal static class ClipboardFormatText
             var end = value.IndexOf("<!--EndFragment-->", marker, StringComparison.OrdinalIgnoreCase);
             fragment = end > marker ? value[marker..end] : value[marker..];
         }
-        fragment = Regex.Replace(fragment, @"<(br|/p|/div|/li|/tr|/h[1-6])\b[^>]*>", Environment.NewLine,
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        fragment = Regex.Replace(fragment, @"<li\b[^>]*>", "• ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        fragment = Regex.Replace(fragment, @"<[^>]+>", "", RegexOptions.CultureInvariant);
-        return WebUtility.HtmlDecode(fragment).ReplaceLineEndings(Environment.NewLine).Trim();
+        return fragment;
     }
 }
