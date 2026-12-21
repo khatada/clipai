@@ -2129,7 +2129,17 @@ internal static class Program
             if (!File.Exists(path))
                 return;
 
-            var snapshot = JsonSerializer.Deserialize<WorkspaceSnapshot>(File.ReadAllText(path));
+            WorkspaceSnapshot? snapshot;
+            try
+            {
+                using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                snapshot = JsonSerializer.Deserialize<WorkspaceSnapshot>(file);
+            }
+            catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 33)
+            {
+                // File.Replace can briefly lock the old snapshot. The timer will retry.
+                return;
+            }
             if (snapshot is { SelectedIndex: 0, Items.Count: 2 } && snapshot.Items[0].Result == "途中の結果")
             {
                 checkSaved.Stop();
