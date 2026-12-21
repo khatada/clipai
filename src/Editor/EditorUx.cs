@@ -71,6 +71,8 @@ internal sealed partial class TextItemView
             ("Markdown化（AI送信）", () => _ = RunEditAsync(MarkdownInstruction)),
             ("指示を入力", () => instruction.Focus())
         };
+        if (!string.IsNullOrEmpty(importedHtml))
+            actions.Insert(0, ("取り込んだHTMLをMarkdown化（ローカル）", ConvertImportedHtmlToMarkdown));
         foreach (var preset in presets.Reverse())
             actions.Insert(0, ("★ " + preset.Label, () => _ = RunEditAsync(preset.Prompt, completion: preset.Completion)));
         QuickDialog.Choose(this, "変換レンズ", actions, prompt => _ = RunEditAsync(prompt));

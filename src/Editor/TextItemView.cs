@@ -30,7 +30,7 @@ internal sealed partial class TextItemView : UserControl
     private readonly IconButton acceptCopyReturn = new IconButton("\uE8A7", "採用してコピーして戻る") { Visible = false };
     private readonly IconButton rejectSuggestion = new IconButton("\uE711", "AI候補を破棄") { Visible = false };
     private sealed record PendingSuggestion(string Before, string Instruction, int SelectionStart, int SelectionLength,
-        CompletionAction Completion, string Warning);
+        CompletionAction Completion, string Warning, bool Local);
     private PendingSuggestion? suggestion;
     private bool previewingSuggestion;
     private Panel? revisionPane;
@@ -335,11 +335,11 @@ internal sealed partial class TextItemView : UserControl
     }
 
     private void ShowSuggestion(string before, string after, string editInstruction, int selectionStart, int selectionLength,
-        CompletionAction completion)
+        CompletionAction completion, bool local = false)
     {
         acceptedSuggestionBlocks.Clear();
         var warning = CriticalChangeGuard.Describe(before, after);
-        suggestion = new PendingSuggestion(before, editInstruction, selectionStart, selectionLength, completion, warning);
+        suggestion = new PendingSuggestion(before, editInstruction, selectionStart, selectionLength, completion, warning, local);
         previewingSuggestion = restoringResult = true;
         try
         {
@@ -353,11 +353,13 @@ internal sealed partial class TextItemView : UserControl
             restoringResult = previewingSuggestion = false;
         }
         result.ReadOnly = true;
+        acceptSuggestion.AccessibleName = local ? "ローカル変換を採用" : "AI候補を採用";
+        rejectSuggestion.AccessibleName = local ? "ローカル変換を破棄" : "AI候補を破棄";
         acceptSuggestion.Visible = acceptCopyReturn.Visible = rejectSuggestion.Visible = true;
         edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = false;
         MarkChanges(before, after);
         status.Text = warning.Length == 0
-            ? "AI候補  ·  Enter 採用  ·  Ctrl+Shift+Enter 採用・コピー・戻る  ·  Esc 破棄"
+            ? $"{(local ? "ローカル変換候補" : "AI候補")}  ·  Enter 採用  ·  Ctrl+Shift+Enter 採用・コピー・戻る  ·  Esc 破棄"
             : $"⚠ {warning}  ·  内容を確認してから採用してください";
         UpdateResultActions();
         result.Focus();
@@ -372,12 +374,12 @@ internal sealed partial class TextItemView : UserControl
         result.ReadOnly = false;
         acceptSuggestion.Visible = acceptCopyReturn.Visible = rejectSuggestion.Visible = false;
         edit.Enabled = proofread.Enabled = runSavedInstruction.Enabled = true;
-        RecordVersion(accepted, pending.Instruction);
+        if (!pending.Local) RecordVersion(accepted, pending.Instruction);
         history.Record(new TextEditState(accepted, true));
         RestoreResult(pending.SelectionStart, pending.SelectionLength);
         MarkChanges(pending.Before, accepted);
         WorkspaceChanged?.Invoke();
-        status.Text = "AI候補を採用しました  ·  Ctrl+Z で戻せます";
+        status.Text = $"{(pending.Local ? "ローカル変換" : "AI候補")}を採用しました  ·  Ctrl+Z で戻せます";
         UpdateResultActions();
         result.Focus();
         if (runCompletion && pending.Completion == CompletionAction.Copy)
