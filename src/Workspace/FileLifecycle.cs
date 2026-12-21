@@ -287,6 +287,7 @@ internal sealed partial class PreviewForm
     internal bool FileNewLineIs(string name) => tabs.SelectedTab is { } page && FileState(page).NewLine == name;
     internal bool HasBoundTextFile => tabs.SelectedTab is { } page && View(page) is TextItemView && FileState(page).Path is not null;
     internal bool HasBoundFile => tabs.SelectedTab is { } page && FileState(page).Path is not null;
+    internal bool CanRestorePreviousSave => !appearance.Llm.BusinessMode && HasBoundFile;
     internal bool IsCurrentFileDirty => tabs.SelectedTab is { } page && IsFileDirty(page);
     internal string? CurrentFilePath => tabs.SelectedTab is { } page ? FileState(page).Path : null;
 
@@ -308,6 +309,11 @@ internal sealed partial class PreviewForm
 
     internal void RestorePreviousSave()
     {
+        if (appearance.Llm.BusinessMode)
+        {
+            status.Text = "業務モードでは保存履歴を使用しません";
+            return;
+        }
         if (tabs.SelectedTab is not { } page) return;
         var state = FileState(page);
         if (state.Path is null || LatestBackup(state.Path) is not { } backup)
@@ -359,6 +365,7 @@ internal sealed partial class PreviewForm
 
     private void BackupExisting(string path)
     {
+        if (appearance.Llm.BusinessMode) return;
         if (!File.Exists(path)) return;
         var directory = HistoryDirectory(path);
         Directory.CreateDirectory(directory);

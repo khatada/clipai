@@ -1358,6 +1358,17 @@ internal static class Program
                 var editor = Find<TextBox>(tabs.SelectedTab!, box => box.AccessibleName == "本文");
                 Equal("業務モードの合成本文", editor.Text, "Business mode keeps current in-memory draft");
                 PasteResult(editor, "保存しない追記");
+                var explicitPath = Path.Combine(directory.FullName, "explicit.txt");
+                File.WriteAllText(explicitPath, "上書き前の合成本文");
+                Equal(true, window.SaveTabTo(explicitPath), "Business mode permits an explicit file save");
+                Equal(editor.Text, File.ReadAllText(explicitPath), "Business mode writes only the chosen file");
+                Equal(false, Directory.Exists(Path.Combine(directory.FullName, "FileHistory")),
+                    "Business mode creates no automatic file history");
+                PasteResult(editor, "履歴から復元しない追記");
+                var current = editor.Text;
+                window.RestorePreviousSave();
+                Equal(current, editor.Text, "Business mode does not restore prior file history");
+                Equal(false, window.CanRestorePreviousSave, "Business mode disables the restore command");
                 using (var image = new Bitmap(24, 24))
                 {
                     Clipboard.SetImage(image);

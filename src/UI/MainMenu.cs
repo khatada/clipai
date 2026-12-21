@@ -80,7 +80,7 @@ internal sealed partial class PreviewForm
             newline.Add("CRLF (Windows)", () => SetFileNewLine("CRLF"), enabled: Editor() is not null, check: FileNewLineIs("CRLF"));
             newline.Add("LF", () => SetFileNewLine("LF"), enabled: Editor() is not null, check: FileNewLineIs("LF"));
             m.Add("保存済みファイルと比較", CompareWithSavedFile, enabled: HasBoundTextFile);
-            m.Add("前回保存前の内容を復元", RestorePreviousSave, enabled: HasBoundFile);
+            m.Add("前回保存前の内容を復元", RestorePreviousSave, enabled: CanRestorePreviousSave);
             m.Add("一時タブ", () => WorkspaceKey(Keys.Control | Keys.Shift | Keys.N), "Ctrl+Shift+N");
             m.Divide();
             m.Add("クリップボードから取り込み", AddClipboardItem, "Ctrl+Shift+V");
