@@ -15,6 +15,7 @@ internal sealed partial class TextItemView
     internal bool IsTemporary;
     internal PreviewForm? OwnerWindow;
     internal string Body => result.Text;
+    internal string Feedback => status.Text;
     internal void FocusPrompt() => instruction.Focus();
     internal void RefreshSide(Image image) { if (side is not null) side.Image = image; }
 
@@ -103,7 +104,8 @@ internal sealed partial class TextItemView
         if (Processing || difference is not null || suggestion is not null || string.IsNullOrEmpty(importedHtml)) return;
         var converted = ClipboardFormatText.HtmlToMarkdown(importedHtml);
         if (converted == result.Text) { status.Text = "Markdownへの変換結果は同じです"; return; }
-        ShowSuggestion(result.Text, converted, "HTMLをローカルでMarkdown化", 0, 0, CompletionAction.Stay, local: true);
+        ShowSuggestion(result.Text, converted, "HTMLをローカルでMarkdown化", 0, 0, CompletionAction.Stay,
+            local: true, additionalWarning: ClipboardFormatText.MarkdownLossWarning(importedHtml));
     }
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]

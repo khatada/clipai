@@ -93,6 +93,24 @@ internal static class ClipboardFormatText
         return result.Trim().ReplaceLineEndings(Environment.NewLine);
     }
 
+    internal static string MarkdownLossWarning(string value)
+    {
+        var fragment = HtmlFragment(value);
+        var losses = new List<string>();
+        void Detect(string label, string tags)
+        {
+            if (Regex.IsMatch(fragment, $@"<\s*(?:{tags})\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                losses.Add(label);
+        }
+        Detect("画像・埋め込み", "img|picture|svg|object|embed|iframe|video|audio");
+        Detect("表", "table|thead|tbody|tfoot|tr|th|td");
+        Detect("コード書式", "pre|code|kbd|samp");
+        Detect("引用・上付き等", "blockquote|del|s|strike|sub|sup");
+        if (Regex.IsMatch(fragment, @"\sstyle\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            losses.Add("色・サイズ等の装飾");
+        return losses.Count == 0 ? "" : "Markdown変換で保持されない可能性: " + string.Join("、", losses.Distinct());
+    }
+
     private static string HtmlFragment(string value)
     {
         var fragment = value;
