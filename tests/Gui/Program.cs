@@ -1331,8 +1331,62 @@ internal static class Program
             Equal(settings, AppSettings.Load(ini)!.Llm, "Business policy persists");
         }
         finally { folder.Delete(true); }
+        dialog.Close();
         CheckBusinessPersistence();
+        CheckBusinessModeExitBoundary();
         Console.WriteLine("PASS: business mode exact HTTPS gate, CLI/text/OCR denial and INI");
+    }
+
+    private static void CheckBusinessModeExitBoundary()
+    {
+        var directory = Directory.CreateTempSubdirectory("clipai-business-exit-");
+        try
+        {
+            var snapshotPath = Path.Combine(directory.FullName, WorkspaceStore.SnapshotFileName);
+            using (var store = new WorkspaceStore(directory.FullName))
+                store.Save(new WorkspaceSnapshot(0, 2,
+                    [new WorkspaceItem("通常の既存タブ", "通常の原文", "", "通常の既存本文", true, null)]));
+            var original = File.ReadAllText(snapshotPath);
+            new AppSettings { Llm = new LlmSettings { BusinessMode = true } }
+                .Save(Path.Combine(directory.FullName, AppSettings.FileName));
+
+            Clipboard.SetText("業務モード中の合成本文");
+            using (var window = new PreviewForm(workspaceDirectory: directory.FullName))
+            {
+                window.Show();
+                Application.DoEvents();
+                var tabs = Find<TabControl>(window);
+                var businessTab = tabs.SelectedTab!;
+                using (var image = new Bitmap(18, 12))
+                {
+                    Clipboard.SetImage(image);
+                    window.ImportClipboard(false);
+                }
+                EditSettings(window, dialog =>
+                {
+                    Find<CheckBox>(dialog, box => box.Text.StartsWith("業務モード", StringComparison.Ordinal)).Checked = false;
+                    Equal(true, Descendants(dialog).OfType<Label>().Any(label => label.Text.Contains("次回起動", StringComparison.Ordinal)),
+                        "Disabling business mode explains the restart boundary");
+                }, accept: true);
+                tabs.SelectedTab = businessTab;
+                PasteResult(Find<TextBox>(businessTab, box => box.AccessibleName == "本文"), "解除後も保存しない追記");
+                Thread.Sleep(500);
+                Application.DoEvents();
+                window.Close();
+            }
+
+            Equal(original, File.ReadAllText(snapshotPath),
+                "Disabling business mode does not overwrite the normal workspace with live business tabs");
+            using var restored = new PreviewForm(workspaceDirectory: directory.FullName);
+            restored.Show();
+            Application.DoEvents();
+            var restoredTabs = Find<TabControl>(restored);
+            Equal(1, restoredTabs.TabCount, "Next launch restores only the prior normal workspace");
+            Equal("通常の既存本文", Find<TextBox>(restoredTabs.SelectedTab!, box => box.AccessibleName == "本文").Text,
+                "Business text does not cross the mode boundary");
+            restored.Close();
+        }
+        finally { directory.Delete(true); }
     }
 
     private static void CheckBusinessPersistence()

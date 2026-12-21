@@ -189,7 +189,13 @@ internal sealed class SettingsDialog : Form
         };
         url.TextChanged += (_, _) => RefreshHints();
         clearKey.CheckedChanged += (_, _) => RefreshHints();
-        businessMode.CheckedChanged += (_, _) => RefreshHints();
+        businessMode.CheckedChanged += (_, _) =>
+        {
+            RefreshHints();
+            validation.Text = current.Llm.BusinessMode && !businessMode.Checked
+                ? "業務モード解除後、自動保存・復元は次回起動から再開します。現在のタブは必要に応じて明示保存してください。"
+                : "";
+        };
         ok.Click += (_, _) =>
         {
             var input = UseCli() ? current.Llm : Input();
