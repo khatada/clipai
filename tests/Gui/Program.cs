@@ -850,7 +850,8 @@ internal static class Program
                 "Loss warning is visible in the existing review");
             Equal(true, local.HandleShortcut(Keys.Enter), "Enter accepts local Markdown review");
             Equal("本文" + Environment.NewLine + "値", local.Body, "Accepted local conversion uses the reviewed candidate");
-            Click(local, "元に戻す");
+            Find<Button>(local, button => button.AccessibleName == "元に戻す").PerformClick();
+            Application.DoEvents();
             Equal("本文 値", local.Body, "Undo restores the pre-conversion body");
         }
         var (lines, _) = TextDiff.Compare("今日😀は晴れ", "明日😃は晴れ");
