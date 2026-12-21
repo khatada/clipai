@@ -1331,6 +1331,7 @@ internal static class Program
             Equal(settings, AppSettings.Load(ini)!.Llm, "Business policy persists");
         }
         finally { folder.Delete(true); }
+        dialog.Close();
         CheckBusinessPersistence();
         CheckBusinessModeExitBoundary();
         Console.WriteLine("PASS: business mode exact HTTPS gate, CLI/text/OCR denial and INI");
