@@ -24,6 +24,7 @@ internal sealed partial class PreviewForm : Form
     private HashSet<Guid> savedImages = [];
     private HashSet<Guid> savingImageIds = [];
     private bool workspaceReady;
+    private bool workspaceSuppressedUntilRestart;
     private bool loadingRestoredImage;
     private bool workspaceDirty;
     private bool canRetrySave;
@@ -473,6 +474,7 @@ internal sealed partial class PreviewForm : Form
 
         if (appearance.Llm.BusinessMode)
         {
+            workspaceSuppressedUntilRestart = true;
             workspaceReady = true;
             ShowSaveStatus("業務モード: 自動保存・復元は無効です（既存データは保持）");
             return false;
@@ -580,7 +582,7 @@ internal sealed partial class PreviewForm : Form
 
     private void ScheduleWorkspaceSave()
     {
-        if (!workspaceReady || appearance.Llm.BusinessMode)
+        if (!workspaceReady || appearance.Llm.BusinessMode || workspaceSuppressedUntilRestart)
             return;
 
         workspaceDirty = true;
@@ -643,7 +645,8 @@ internal sealed partial class PreviewForm : Form
 
     private Task<bool>? StartWorkspaceSave()
     {
-        if (appearance.Llm.BusinessMode || !workspaceDirty || workspace is not { } store || savingWorkspace is not null)
+        if (appearance.Llm.BusinessMode || workspaceSuppressedUntilRestart || !workspaceDirty ||
+            workspace is not { } store || savingWorkspace is not null)
             return null;
 
         var items = new List<WorkspaceItem>(tabs.TabCount);
@@ -731,6 +734,7 @@ internal sealed partial class PreviewForm : Form
 
         if (appearance.Llm.BusinessMode)
         {
+            workspaceSuppressedUntilRestart = true;
             saveTimer.Stop();
             if (savingWorkspace is { } pending)
                 CompleteWorkspaceSave(pending);
@@ -744,16 +748,13 @@ internal sealed partial class PreviewForm : Form
             return;
         }
 
-        try
-        {
-            workspace = new WorkspaceStore(workspaceDirectory);
-            saveStatus.Visible = false;
-            ScheduleWorkspaceSave();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            workspace = null;
-            ShowSaveStatus("自動保存を再開できませんでした。");
-        }
+        // Tabs opened while business mode was active must not flow into the normal workspace.
+        // Keep the live session intact and resume persistence only in a new process.
+        workspaceSuppressedUntilRestart = true;
+        workspaceDirty = false;
+        canRetrySave = false;
+        workspace?.Dispose();
+        workspace = null;
+        ShowSaveStatus("通常モード: 自動保存・復元は次回起動から再開します");
     }
 }
