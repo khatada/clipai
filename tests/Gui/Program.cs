@@ -824,6 +824,11 @@ internal static class Program
         const string richHtml = "<ul><li><strong>重要</strong></li><li><a href=\"https://example.com/path?q=1\">資料</a></li></ul>";
         Equal("- **重要**" + Environment.NewLine + "- [資料](https://example.com/path?q=1)",
             ClipboardFormatText.HtmlToMarkdown(richHtml), "HTML structure converts to Markdown locally");
+        Equal("", ClipboardFormatText.MarkdownLossWarning(richHtml), "Supported HTML has no loss warning");
+        const string lossyHtml = "<p style=\"color:red\">本文<img src=\"https://example.com/a.png\"></p><table><tr><td>値</td></tr></table>";
+        var loss = ClipboardFormatText.MarkdownLossWarning(lossyHtml);
+        Equal(true, loss.Contains("画像・埋め込み", StringComparison.Ordinal) && loss.Contains("表", StringComparison.Ordinal) &&
+            loss.Contains("色・サイズ等の装飾", StringComparison.Ordinal), "Unsupported HTML is disclosed before acceptance");
         Clipboard.SetText("変換前のクリップボード");
         using (var local = new TextItemView("重要 資料", (_, _, _) => throw new InvalidOperationException("AI must not run")))
         {
@@ -835,6 +840,19 @@ internal static class Program
             Equal(true, local.HandleShortcut(Keys.Escape), "Escape rejects local Markdown review");
             Equal("重要 資料", local.Body, "Reject keeps the imported body unchanged");
             Equal("変換前のクリップボード", Clipboard.GetText(), "Reject keeps clipboard unchanged");
+        }
+        using (var local = new TextItemView("本文 値", (_, _, _) => throw new InvalidOperationException("AI must not run")))
+        {
+            local.CreateControl();
+            local.OfferFormats("本文 値", new Dictionary<string, string> { [DataFormats.Html] = lossyHtml });
+            local.ConvertImportedHtmlToMarkdown();
+            Equal(true, local.Feedback.Contains("Markdown変換で保持されない可能性", StringComparison.Ordinal),
+                "Loss warning is visible in the existing review");
+            Equal(true, local.HandleShortcut(Keys.Enter), "Enter accepts local Markdown review");
+            Equal("本文" + Environment.NewLine + "値", local.Body, "Accepted local conversion uses the reviewed candidate");
+            local.ActionBar.Controls.OfType<Button>().Single(button => button.AccessibleName == "元に戻す").PerformClick();
+            Application.DoEvents();
+            Equal("本文 値", local.Body, "Undo restores the pre-conversion body");
         }
         var (lines, _) = TextDiff.Compare("今日😀は晴れ", "明日😃は晴れ");
         var details = InlineDiff.Compare(lines);

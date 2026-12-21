@@ -335,10 +335,11 @@ internal sealed partial class TextItemView : UserControl
     }
 
     private void ShowSuggestion(string before, string after, string editInstruction, int selectionStart, int selectionLength,
-        CompletionAction completion, bool local = false)
+        CompletionAction completion, bool local = false, string additionalWarning = "")
     {
         acceptedSuggestionBlocks.Clear();
-        var warning = CriticalChangeGuard.Describe(before, after);
+        var warning = string.Join("  ·  ", new[] { CriticalChangeGuard.Describe(before, after), additionalWarning }
+            .Where(value => value.Length > 0));
         suggestion = new PendingSuggestion(before, editInstruction, selectionStart, selectionLength, completion, warning, local);
         previewingSuggestion = restoringResult = true;
         try
