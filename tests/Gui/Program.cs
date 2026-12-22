@@ -912,6 +912,27 @@ internal static class Program
             Equal(true, local.Feedback.Contains("列数が不揃い", StringComparison.Ordinal) &&
                 local.Feedback.Contains("実行せず保持", StringComparison.Ordinal), "Uneven rows and formula-like values are disclosed");
         }
+        const string filterSource = "案件ID\t状態\t備考\r\n00123\t確認\t\r\n\t\t\r\n123456789012345678\t完了\t\"引用 \"\"確認\"\"\"\r\n00456\t確認\t\"一段目\r\n二段目\"";
+        const string filteredRows = "案件ID\t状態\t備考\r\n00123\t確認\t\r\n00456\t確認\t\"一段目\r\n二段目\"";
+        Clipboard.SetText("行抽出前のクリップボード");
+        using (var local = new TextItemView(filterSource, (_, _, _) => throw new InvalidOperationException("AI must not run")))
+        {
+            local.CreateControl();
+            local.ExtractTsvRows("2", "確認");
+            Equal(filteredRows, local.Body, "TSV row extraction keeps header values trailing cells and quoted newlines");
+            Equal(true, local.Feedback.Contains("2 行を候補から除外", StringComparison.Ordinal),
+                "TSV row review states how many rows will be omitted");
+            Equal("行抽出前のクリップボード", Clipboard.GetText(), "TSV row review does not overwrite clipboard");
+            Equal(true, local.HandleShortcut(Keys.Escape), "Escape rejects TSV row review");
+            Equal(filterSource, local.Body, "Reject keeps rows unchanged");
+            local.ExtractTsvRows("2", "");
+            Equal(true, local.Body.Contains("案件ID\t状態\t備考\r\n\t\t", StringComparison.Ordinal),
+                "Empty exact value selects the all-empty row without dropping its position");
+            Equal(true, local.HandleShortcut(Keys.Enter), "Enter accepts TSV row review");
+            local.ActionBar.Controls.OfType<Button>().Single(button => button.AccessibleName == "元に戻す").PerformClick();
+            Application.DoEvents();
+            Equal(filterSource, local.Body, "Undo restores rows before extraction");
+        }
         var (lines, _) = TextDiff.Compare("今日😀は晴れ", "明日😃は晴れ");
         var details = InlineDiff.Compare(lines);
         Equal(true, details.Contains(new InlineDiff.Span(0, 2, 2)), "Whole emoji removed");
