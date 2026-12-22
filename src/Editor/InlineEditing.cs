@@ -327,6 +327,45 @@ internal sealed partial class TextItemView
         catch (FormatException) { status.Text = "TSVの引用符を確認してください"; }
     }
 
+    internal void PromptTsvRowExtraction()
+    {
+        var columnText = QuickDialog.Input(this, "TSVの行を抽出", "完全一致で調べる列番号（先頭行は見出しとして残します）");
+        if (columnText is null) return;
+        var value = QuickDialog.Input(this, "TSVの行を抽出", "残す値（空欄の行を残す場合は空のままOK）");
+        if (value is not null) ExtractTsvRows(columnText, value);
+    }
+
+    internal void ExtractTsvRows(string columnText, string value)
+    {
+        if (Processing || difference is not null || suggestion is not null) return;
+        if (!int.TryParse(columnText.Trim(), out int column) || column <= 0)
+        { status.Text = "列番号を確認してください"; return; }
+        int start = result.SelectionLength > 0 ? result.SelectionStart : 0;
+        int length = result.SelectionLength > 0 ? result.SelectionLength : result.TextLength;
+        var input = result.Text.Substring(start, length);
+        try
+        {
+            var rows = ParseDelimited(input, '\t');
+            int width = rows.Count == 0 ? 0 : rows.Max(row => row.Count);
+            if (column > width)
+            { status.Text = $"列は1〜{width}で指定してください"; return; }
+            var selected = rows.Take(1).Concat(rows.Skip(1).Where(row =>
+                string.Equals(column <= row.Count ? row[column - 1] : "", value, StringComparison.Ordinal))).ToArray();
+            var converted = WriteDelimited(selected, '\t');
+            var after = result.Text.Remove(start, length).Insert(start, converted);
+            if (after == result.Text) { status.Text = "抽出結果は同じです"; return; }
+            var warnings = new List<string>();
+            if (rows.Select(row => row.Count).Distinct().Skip(1).Any())
+                warnings.Add("列数が不揃いの行は不足セルを空欄として比較しました");
+            if (selected.SelectMany(row => row).Any(IsFormulaLike))
+                warnings.Add("=、+、-、@で始まるセルがあります（値は実行せず保持）");
+            warnings.Add($"{Math.Max(0, rows.Count - selected.Length)} 行を候補から除外");
+            ShowSuggestion(result.Text, after, $"TSV列 {column} が「{value}」の行を抽出",
+                start, length, CompletionAction.Stay, local: true, additionalWarning: string.Join("  ·  ", warnings));
+        }
+        catch (FormatException) { status.Text = "TSVの引用符を確認してください"; }
+    }
+
     private string Extra(string name, string input)
     {
         if (name is "全角" or "半角" or "ひらがな" or "カタカナ")

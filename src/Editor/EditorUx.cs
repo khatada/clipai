@@ -76,7 +76,10 @@ internal sealed partial class TextItemView
         if (!string.IsNullOrEmpty(importedRtf))
             actions.Insert(0, ("取り込んだRTFをMarkdown化（ローカル）", ConvertImportedRtfToMarkdown));
         if (result.Text.Contains('\t'))
+        {
+            actions.Insert(0, ("TSVの行を抽出（ローカル）", PromptTsvRowExtraction));
             actions.Insert(0, ("TSVの列を抽出（ローカル）", PromptTsvColumnExtraction));
+        }
         foreach (var preset in presets.Reverse())
             actions.Insert(0, ("★ " + preset.Label, () => _ = RunEditAsync(preset.Prompt, completion: preset.Completion)));
         QuickDialog.Choose(this, "変換レンズ", actions, prompt => _ = RunEditAsync(prompt));

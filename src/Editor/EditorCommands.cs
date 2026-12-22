@@ -49,6 +49,7 @@ internal sealed partial class TextItemView
         commands.Divide();
         foreach (var name in Extras) commands.Add(name, () => Transform(name));
         commands.Add("TSVの列を抽出…", PromptTsvColumnExtraction);
+        commands.Add("TSVの行を抽出…", PromptTsvRowExtraction);
     }
 
     private void RunPreset()
