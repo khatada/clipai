@@ -49,7 +49,7 @@ internal static class Program
         CheckClaudeCode();
         CheckGemini(false);
         CheckGemini(true);
-        CheckBusinessMode();
+        CheckLegacyBusinessModeMigration();
         Clipboard.SetText("元の文章");
         var requests = new List<string>();
         var delayedText = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1355,201 +1355,41 @@ internal static class Program
         }
     }
 
-    private static void CheckBusinessMode()
+    private static void CheckLegacyBusinessModeMigration()
     {
-        const string approved = "https://internal.example.invalid/v1/responses";
-        var settings = new LlmSettings(LlmProvider.Compatible, approved, "internal-model")
-        {
-            BusinessMode = true,
-            ApprovedEndpoint = approved
-        };
-        Equal(approved, settings.ResolveApprovedUrl().AbsoluteUri, "Exact approved endpoint");
-        foreach (var candidate in new[]
-        {
-            "http://internal.example.invalid/v1/responses",
-            "https://other.example.invalid/v1/responses",
-            "https://internal.example.invalid:444/v1/responses",
-            "https://internal.example.invalid/v1/other",
-            approved + "?route=other"
-        })
-        {
-            bool rejected = false;
-            try { (settings with { Url = candidate }).ResolveApprovedUrl(); }
-            catch (InvalidOperationException) { rejected = true; }
-            Equal(true, rejected, "Reject endpoint mismatch: " + candidate);
-        }
-
-        var cli = settings with { UseClaudeCode = true };
-        bool cliRejected = false;
-        try { PatchAgent.EditAsync("業務情報", "校正", cli, default).GetAwaiter().GetResult(); }
-        catch (InvalidOperationException) { cliRejected = true; }
-        Equal(true, cliRejected, "Business mode rejects CLI before process launch");
-
-        using var never = new HttpClient(new NeverCalledHandler());
-        bool textRejected = false;
+        var folder = Directory.CreateTempSubdirectory("clipai-legacy-mode-");
         try
         {
-            PatchAgent.EditAsync("業務情報", "校正", settings with { Url = "https://outside.invalid/v1/responses" },
-                default, never).GetAwaiter().GetResult();
-        }
-        catch (InvalidOperationException) { textRejected = true; }
-        Equal(true, textRejected, "Text endpoint denied before HTTP");
-        bool imageRejected = false;
-        try
-        {
-            ScreenshotOcr.ReadAsync([1, 2, 3], settings with { Url = "https://outside.invalid/v1/responses" },
-                default, never).GetAwaiter().GetResult();
-        }
-        catch (InvalidOperationException) { imageRejected = true; }
-        Equal(true, imageRejected, "OCR endpoint denied before HTTP");
+            var ini = Path.Combine(folder.FullName, AppSettings.FileName);
+            File.WriteAllText(ini, """
+                [LLM]
+                BusinessMode=true
+                ApprovedEndpoint=https://internal.example.invalid/v1/responses
+                Provider=Compatible
+                Url=https://api.example.invalid/v1/responses
+                Model=test-model
+                """);
+            var loaded = AppSettings.Load(ini)!;
+            Equal(new Uri("https://api.example.invalid/v1/responses"), loaded.Llm.ResolveUrl(),
+                "Legacy mode keys do not override the selected endpoint");
 
-        using var redirect = new HttpClient(new RedirectHandler());
-        bool redirectRejected = false;
-        try { PatchAgent.EditAsync("業務情報", "校正", settings, default, redirect).GetAwaiter().GetResult(); }
-        catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 302")) { redirectRejected = true; }
-        Equal(true, redirectRejected, "Business request never follows redirect response");
+            loaded.Save(ini);
+            var saved = File.ReadAllText(ini);
+            Equal(false, saved.Contains("BusinessMode", StringComparison.Ordinal),
+                "Saving removes the legacy mode switch");
+            Equal(false, saved.Contains("ApprovedEndpoint", StringComparison.Ordinal),
+                "Saving removes the legacy mode endpoint");
 
-        using var dialog = new SettingsDialog(new AppSettings { Llm = settings }, () => "");
-        dialog.Show();
-        Equal(true, Find<CheckBox>(dialog, box => box.Text.StartsWith("業務モード")).Checked, "Business mode shown");
-        Equal(approved, Find<TextBox>(dialog, box => box.AccessibleName == "業務モード許可URL").Text, "Approved URL shown");
-        dialog.AcceptButton!.PerformClick();
-        var folder = Directory.CreateTempSubdirectory();
-        try
-        {
-            var ini = Path.Combine(folder.FullName, "settings.ini");
-            dialog.SelectedSettings.Save(ini);
-            Equal(settings, AppSettings.Load(ini)!.Llm, "Business policy persists");
+            using var dialog = new SettingsDialog(loaded, () => "");
+            dialog.Show();
+            Equal(false, Descendants(dialog).Any(control =>
+                    control.Text.Contains("業務モード", StringComparison.Ordinal)),
+                "Settings no longer expose a mode users must remember");
+            dialog.Close();
+            Console.WriteLine("PASS: legacy business-mode settings are ignored and removed");
         }
         finally { folder.Delete(true); }
-        dialog.Close();
-        CheckBusinessPersistence();
-        CheckBusinessModeExitBoundary();
-        Console.WriteLine("PASS: business mode exact HTTPS gate, CLI/text/OCR denial and INI");
     }
-
-    private static void CheckBusinessModeExitBoundary()
-    {
-        var directory = Directory.CreateTempSubdirectory("clipai-business-exit-");
-        try
-        {
-            var snapshotPath = Path.Combine(directory.FullName, WorkspaceStore.SnapshotFileName);
-            using (var store = new WorkspaceStore(directory.FullName))
-                store.Save(new WorkspaceSnapshot(0, 2,
-                    [new WorkspaceItem("通常の既存タブ", "通常の原文", "", "通常の既存本文", true, null)]));
-            var original = File.ReadAllText(snapshotPath);
-            new AppSettings { Llm = new LlmSettings { BusinessMode = true } }
-                .Save(Path.Combine(directory.FullName, AppSettings.FileName));
-
-            Clipboard.SetText("業務モード中の合成本文");
-            using (var window = new PreviewForm(workspaceDirectory: directory.FullName))
-            {
-                window.Show();
-                Application.DoEvents();
-                var tabs = Find<TabControl>(window);
-                var businessTab = tabs.SelectedTab!;
-                using (var image = new Bitmap(18, 12))
-                {
-                    Clipboard.SetImage(image);
-                    window.ImportClipboard(false);
-                }
-                EditSettings(window, dialog =>
-                {
-                    Find<CheckBox>(dialog, box => box.Text.StartsWith("業務モード", StringComparison.Ordinal)).Checked = false;
-                    Equal(true, Descendants(dialog).OfType<Label>().Any(label => label.Text.Contains("次回起動", StringComparison.Ordinal)),
-                        "Disabling business mode explains the restart boundary");
-                }, accept: true);
-                tabs.SelectedTab = businessTab;
-                PasteResult(Find<TextBox>(businessTab, box => box.AccessibleName == "本文"), "解除後も保存しない追記");
-                Thread.Sleep(500);
-                Application.DoEvents();
-                window.Close();
-            }
-
-            Equal(original, File.ReadAllText(snapshotPath),
-                "Disabling business mode does not overwrite the normal workspace with live business tabs");
-            using var restored = new PreviewForm(workspaceDirectory: directory.FullName);
-            restored.Show();
-            Application.DoEvents();
-            var restoredTabs = Find<TabControl>(restored);
-            Equal(1, restoredTabs.TabCount, "Next launch restores only the prior normal workspace");
-            Equal("通常の既存本文", Find<TextBox>(restoredTabs.SelectedTab!, box => box.AccessibleName == "本文").Text,
-                "Business text does not cross the mode boundary");
-            restored.Close();
-        }
-        finally { directory.Delete(true); }
-    }
-
-    private static void CheckBusinessPersistence()
-    {
-        var directory = Directory.CreateTempSubdirectory("clipai-business-persistence-");
-        try
-        {
-            var snapshotPath = Path.Combine(directory.FullName, WorkspaceStore.SnapshotFileName);
-            using (var store = new WorkspaceStore(directory.FullName))
-                store.Save(new WorkspaceSnapshot(0, 2,
-                    [new WorkspaceItem("以前の作業", "以前の原文", "", "以前の保存内容", true, null)]));
-            var original = File.ReadAllText(snapshotPath);
-            new AppSettings { Llm = new LlmSettings { BusinessMode = true } }
-                .Save(Path.Combine(directory.FullName, AppSettings.FileName));
-
-            Clipboard.SetText("業務モードの合成本文");
-            using (var window = new PreviewForm(workspaceDirectory: directory.FullName))
-            {
-                window.Show();
-                Application.DoEvents();
-                var tabs = Find<TabControl>(window);
-                Equal(1, tabs.TabCount, "Business mode does not restore prior workspace tabs");
-                var editor = Find<TextBox>(tabs.SelectedTab!, box => box.AccessibleName == "本文");
-                Equal("業務モードの合成本文", editor.Text, "Business mode keeps current in-memory draft");
-                PasteResult(editor, "保存しない追記");
-                var explicitPath = Path.Combine(directory.FullName, "explicit.txt");
-                File.WriteAllText(explicitPath, "上書き前の合成本文");
-                Equal(true, window.SaveTabTo(explicitPath), "Business mode permits an explicit file save");
-                Equal(editor.Text, File.ReadAllText(explicitPath), "Business mode writes only the chosen file");
-                Equal(false, Directory.Exists(Path.Combine(directory.FullName, "FileHistory")),
-                    "Business mode creates no automatic file history");
-                PasteResult(editor, "履歴から復元しない追記");
-                var current = editor.Text;
-                window.RestorePreviousSave();
-                Equal(current, editor.Text, "Business mode does not restore prior file history");
-                Equal(false, window.CanRestorePreviousSave, "Business mode disables the restore command");
-                using (var image = new Bitmap(24, 24))
-                {
-                    Clipboard.SetImage(image);
-                    window.ImportClipboard(false);
-                }
-                Equal(2, tabs.TabCount, "Business image remains available in memory");
-                window.FileDecision = _ => DialogResult.No;
-                window.CloseTab(tabs.SelectedIndex);
-                window.CloseTab(tabs.SelectedIndex);
-                Equal(0, tabs.TabCount, "Business draft can be closed");
-                window.WorkspaceKey(Keys.Control | Keys.Shift | Keys.T);
-                Equal(0, tabs.TabCount, "Business mode does not retain closed-tab content");
-                window.Close();
-            }
-
-            Equal(original, File.ReadAllText(snapshotPath), "Business mode leaves existing snapshot unchanged");
-            Equal(0, Directory.EnumerateFiles(directory.FullName, "*.png").Count(), "Business mode creates no image persistence");
-        }
-        finally { directory.Delete(true); }
-    }
-
-    private sealed class NeverCalledHandler : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
-            throw new Exception("Denied business endpoint reached HTTP transport");
-    }
-
-    private sealed class RedirectHandler : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
-            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Redirect)
-            {
-                Headers = { Location = new Uri("https://outside.invalid/v1/responses") }
-            });
-    }
-
     private static void CheckWorkspaceCommands()
     {
         Clipboard.SetText("first\r\nkeep\r\nlast");
