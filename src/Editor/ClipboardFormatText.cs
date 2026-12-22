@@ -111,6 +111,82 @@ internal static class ClipboardFormatText
         return losses.Count == 0 ? "" : "Markdown変換で保持されない可能性: " + string.Join("、", losses.Distinct());
     }
 
+    internal static bool TryRtfToMarkdown(string value, out string markdown)
+    {
+        markdown = "";
+        try
+        {
+            using var box = new RichTextBox();
+            box.Rtf = value;
+            var output = new StringBuilder();
+            FontStyle active = FontStyle.Regular;
+            bool lineStart = true;
+
+            static void CloseStyle(StringBuilder text, FontStyle style)
+            {
+                if (style.HasFlag(FontStyle.Italic)) text.Append('*');
+                if (style.HasFlag(FontStyle.Bold)) text.Append("**");
+            }
+            static void OpenStyle(StringBuilder text, FontStyle style)
+            {
+                if (style.HasFlag(FontStyle.Bold)) text.Append("**");
+                if (style.HasFlag(FontStyle.Italic)) text.Append('*');
+            }
+            static string Escape(char c) => c switch
+            {
+                '\\' or '*' or '_' or '[' or ']' or '`' => "\\" + c,
+                _ => c.ToString()
+            };
+
+            for (int index = 0; index < box.TextLength; index++)
+            {
+                char current = box.Text[index];
+                if (current is '\r' or '\n')
+                {
+                    CloseStyle(output, active);
+                    active = FontStyle.Regular;
+                    if (current == '\r' && index + 1 < box.TextLength && box.Text[index + 1] == '\n') index++;
+                    output.AppendLine();
+                    lineStart = true;
+                    continue;
+                }
+
+                box.Select(index, 1);
+                if (lineStart)
+                {
+                    if (box.SelectionBullet) output.Append("- ");
+                    lineStart = false;
+                }
+                var style = box.SelectionFont?.Style & (FontStyle.Bold | FontStyle.Italic) ?? FontStyle.Regular;
+                if (style != active)
+                {
+                    CloseStyle(output, active);
+                    OpenStyle(output, style);
+                    active = style;
+                }
+                output.Append(Escape(current));
+            }
+            CloseStyle(output, active);
+            markdown = output.ToString().TrimEnd().ReplaceLineEndings(Environment.NewLine);
+            return true;
+        }
+        catch (ArgumentException) { return false; }
+    }
+
+    internal static string RtfMarkdownLossWarning(string value)
+    {
+        var losses = new List<string>();
+        void Detect(string label, string pattern)
+        {
+            if (Regex.IsMatch(value, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) losses.Add(label);
+        }
+        Detect("画像・埋め込み", @"\\(?:pict|object)\b");
+        Detect("表", @"\\(?:trowd|cellx|cell)\b");
+        Detect("リンク先", @"(?:HYPERLINK|\\field\b)");
+        Detect("下線・色・サイズ等", @"\\(?:ul|cf\d+|highlight\d+|fs\d+)\b");
+        return losses.Count == 0 ? "" : "Markdown変換で保持されない可能性: " + string.Join("、", losses.Distinct());
+    }
+
     private static string HtmlFragment(string value)
     {
         var fragment = value;
