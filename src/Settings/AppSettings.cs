@@ -7,8 +7,6 @@ internal sealed record LlmSettings(
     LlmProvider Provider = LlmProvider.OpenAI, string Url = "", string Model = "", string ApiKey = "")
 {
     public bool UseClaudeCode { get; init; }
-    public bool BusinessMode { get; init; }
-    public string ApprovedEndpoint { get; init; } = "";
 
     private const string GeminiModel = "gemini-3.8-flash";
     private const string GeminiUrl = "https://generativelanguage.googleapis.com/v1beta/models/" + GeminiModel + ":generateContent";
@@ -49,21 +47,6 @@ internal sealed record LlmSettings(
             (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)))
             throw new InvalidOperationException("Responses APIのURLを入力してください。HTTPS、またはローカルのHTTPが使えます。");
         return uri;
-    }
-
-    public Uri ResolveApprovedUrl()
-    {
-        if (!BusinessMode) return ResolveUrl();
-        if (UseClaudeCode)
-            throw new InvalidOperationException("業務モードではClaude Code CLIを使用できません。");
-        if (!Uri.TryCreate(ApprovedEndpoint, UriKind.Absolute, out var approved) ||
-            approved.Scheme != Uri.UriSchemeHttps || approved.Host.Length == 0 ||
-            approved.UserInfo.Length != 0 || approved.Fragment.Length != 0)
-            throw new InvalidOperationException("業務モードで許可する社内LLMのHTTPS完全URLを入力してください。");
-        var actual = ResolveUrl();
-        if (actual != approved)
-            throw new InvalidOperationException("業務モードに登録した接続先とAPI URLが一致しません。送信を中止しました。");
-        return actual;
     }
 
     public string ResolveApiKey(Uri url)
@@ -159,9 +142,7 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
             Llm = new LlmSettings(provider, values.GetValueOrDefault("LLM.Url", ""),
                 values.GetValueOrDefault("LLM.Model", ""), key)
             {
-                UseClaudeCode = bool.TryParse(values.GetValueOrDefault("LLM.UseClaudeCode"), out var cli) && cli,
-                BusinessMode = bool.TryParse(values.GetValueOrDefault("LLM.BusinessMode"), out var business) && business,
-                ApprovedEndpoint = values.GetValueOrDefault("LLM.ApprovedEndpoint", "")
+                UseClaudeCode = bool.TryParse(values.GetValueOrDefault("LLM.UseClaudeCode"), out var cli) && cli
             }
         };
     }
@@ -183,8 +164,6 @@ internal sealed record AppSettings(bool DarkMode = false, bool TransparentBackgr
 
             [LLM]
             UseClaudeCode={Llm.UseClaudeCode}
-            BusinessMode={Llm.BusinessMode}
-            ApprovedEndpoint={Llm.ApprovedEndpoint}
             Provider={Llm.Provider}
             Url={Llm.Url}
             Model={Llm.Model}
