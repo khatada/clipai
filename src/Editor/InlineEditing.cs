@@ -1,7 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
 using Microsoft.VisualBasic;
-using Microsoft.VisualBasic.FileIO;
 using System.Text;
 using System.Text.Json;
 
@@ -288,6 +287,46 @@ internal sealed partial class TextItemView
         "インデント増", "インデント減", "Base64変換", "Base64復号", "JSONエスケープ解除", "HTMLエンティティ変換",
         "HTMLエンティティ解除", "CSVからTSV", "TSVからCSV", "Markdown表", "UUID生成", "Unix時刻変換"];
 
+    internal void PromptTsvColumnExtraction()
+    {
+        var specification = QuickDialog.Input(this, "TSVの列を抽出", "列番号を順番に入力（例: 1,3）");
+        if (specification is not null) ExtractTsvColumns(specification);
+    }
+
+    internal void ExtractTsvColumns(string specification)
+    {
+        if (Processing || difference is not null || suggestion is not null) return;
+        var columns = new List<int>();
+        foreach (Match match in Regex.Matches(specification, @"\d+", RegexOptions.CultureInvariant))
+        {
+            if (!int.TryParse(match.Value, out int column) || column <= 0)
+            { status.Text = "列番号を確認してください"; return; }
+            columns.Add(column - 1);
+        }
+        if (columns.Count == 0)
+        { status.Text = "列番号を入力してください"; return; }
+        int start = result.SelectionLength > 0 ? result.SelectionStart : 0;
+        int length = result.SelectionLength > 0 ? result.SelectionLength : result.TextLength;
+        var input = result.Text.Substring(start, length);
+        try
+        {
+            var rows = ParseDelimited(input, '\t');
+            int width = rows.Count == 0 ? 0 : rows.Max(row => row.Count);
+            if (columns.Any(column => column >= width))
+            { status.Text = $"列は1〜{width}で指定してください"; return; }
+            var selected = rows.Select(row => columns.Select(column => column < row.Count ? row[column] : "").ToArray()).ToArray();
+            var converted = WriteDelimited(selected, '\t');
+            var after = result.Text.Remove(start, length).Insert(start, converted);
+            if (after == result.Text) { status.Text = "抽出結果は同じです"; return; }
+            var warnings = new List<string>();
+            if (rows.Select(row => row.Count).Distinct().Skip(1).Any()) warnings.Add("列数が不揃いの行は不足セルを空欄にしました");
+            if (selected.SelectMany(row => row).Any(IsFormulaLike)) warnings.Add("=、+、-、@で始まるセルがあります（値は実行せず保持）");
+            ShowSuggestion(result.Text, after, $"TSV列 {string.Join(",", columns.Select(column => column + 1))} を抽出",
+                start, length, CompletionAction.Stay, local: true, additionalWarning: string.Join("  ·  ", warnings));
+        }
+        catch (FormatException) { status.Text = "TSVの引用符を確認してください"; }
+    }
+
     private string Extra(string name, string input)
     {
         if (name is "全角" or "半角" or "ひらがな" or "カタカナ")
@@ -324,21 +363,65 @@ internal sealed partial class TextItemView
     private static string ConvertTable(string name, string input)
     {
         bool md = name == "Markdown表";
-        var sep = name == "CSVからTSV" ? "\t" : ",";
-        using var parser = new TextFieldParser(new StringReader(input)) { TrimWhiteSpace = false };
-        parser.SetDelimiters(name == "TSVからCSV" || md && input.Contains('\t') ? "\t" : ",");
+        char outputDelimiter = name == "CSVからTSV" ? '\t' : ',';
+        char inputDelimiter = name == "TSVからCSV" || md && input.Contains('\t') ? '\t' : ',';
+        var parsed = ParseDelimited(input, inputDelimiter);
         var rows = new List<string>();
-        while (!parser.EndOfData)
+        foreach (var fields in parsed)
         {
-            var fields = parser.ReadFields() ?? [];
             if (md)
             {
                 rows.Add("| " + string.Join(" | ", fields.Select(f => f.Replace("|", "\\|").ReplaceLineEndings("<br>"))) + " |");
                 if (rows.Count == 1) rows.Add("| " + string.Join(" | ", fields.Select(_ => "---")) + " |");
             }
-            else rows.Add(string.Join(sep, fields.Select(f => f.Contains(sep, StringComparison.Ordinal) ||
-                f.IndexOfAny(['"', '\r', '\n']) >= 0 ? "\"" + f.Replace("\"", "\"\"") + "\"" : f)));
+            else rows.Add(WriteDelimited([fields], outputDelimiter));
         }
         return string.Join(Environment.NewLine, rows);
+    }
+
+    private static List<List<string>> ParseDelimited(string input, char delimiter)
+    {
+        var rows = new List<List<string>>();
+        var row = new List<string>();
+        var field = new StringBuilder();
+        bool quoted = false, fieldStart = true, afterRecord = false;
+        for (int index = 0; index < input.Length; index++)
+        {
+            char current = input[index];
+            if (quoted)
+            {
+                if (current == '"')
+                {
+                    if (index + 1 < input.Length && input[index + 1] == '"') { field.Append('"'); index++; }
+                    else quoted = false;
+                }
+                else field.Append(current);
+                continue;
+            }
+            if (current == '"' && fieldStart) { quoted = true; fieldStart = false; afterRecord = false; continue; }
+            if (current == delimiter)
+            {
+                row.Add(field.ToString()); field.Clear(); fieldStart = true; afterRecord = false; continue;
+            }
+            if (current is '\r' or '\n')
+            {
+                if (current == '\r' && index + 1 < input.Length && input[index + 1] == '\n') index++;
+                row.Add(field.ToString()); field.Clear(); rows.Add(row); row = []; fieldStart = true; afterRecord = true; continue;
+            }
+            field.Append(current); fieldStart = false; afterRecord = false;
+        }
+        if (quoted) throw new FormatException("Unclosed quoted field");
+        if (!afterRecord || row.Count > 0 || field.Length > 0) { row.Add(field.ToString()); rows.Add(row); }
+        return rows;
+    }
+
+    private static string WriteDelimited(IEnumerable<IReadOnlyList<string>> rows, char delimiter) =>
+        string.Join(Environment.NewLine, rows.Select(row => string.Join(delimiter, row.Select(field =>
+            field.IndexOfAny([delimiter, '"', '\r', '\n']) >= 0 ? "\"" + field.Replace("\"", "\"\"") + "\"" : field))));
+
+    private static bool IsFormulaLike(string value)
+    {
+        var trimmed = value.TrimStart();
+        return trimmed.Length > 0 && trimmed[0] is '=' or '+' or '-' or '@';
     }
 }

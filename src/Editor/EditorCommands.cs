@@ -48,6 +48,7 @@ internal sealed partial class TextItemView
             commands.Add(name, () => Transform(name));
         commands.Divide();
         foreach (var name in Extras) commands.Add(name, () => Transform(name));
+        commands.Add("TSVの列を抽出…", PromptTsvColumnExtraction);
     }
 
     private void RunPreset()
@@ -196,7 +197,7 @@ internal sealed partial class TextItemView
             if (input != output)
                 ApplyChange(body.Remove(start, input.Length).Insert(start, output), start, selected ? output.Length : 0);
         }
-        catch (Exception ex) when (ex is JsonException or ArgumentException or FormatException or Microsoft.VisualBasic.FileIO.MalformedLineException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or FormatException)
         {
             status.Text = "変換できません。入力を確認してください";
         }
