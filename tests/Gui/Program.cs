@@ -840,7 +840,7 @@ internal static class Program
             fixture.SelectionBullet = true;
             fixture.Select(fixture.Text.IndexOf("補足", StringComparison.Ordinal), 2);
             fixture.SelectionFont = italic;
-            richRtf = fixture.Rtf;
+            richRtf = fixture.Rtf ?? throw new InvalidOperationException("RTF fixture was not created");
         }
         Equal(true, ClipboardFormatText.TryRtfToMarkdown(richRtf, out var rtfMarkdown), "Valid RTF converts locally");
         Equal("- **重要**" + Environment.NewLine + "*補足*", rtfMarkdown, "RTF emphasis and bullet convert to Markdown");
