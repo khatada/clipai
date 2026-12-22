@@ -883,6 +883,35 @@ internal static class Program
             Equal(true, local.HandleShortcut(Keys.Escape), "Escape rejects local RTF review");
             Equal("重要 補足", local.Body, "Reject keeps the RTF imported body unchanged");
         }
+        const string sourceTable = "案件ID\tメモ\t備考\r\n00123\t\"一段目\r\n二段目\"\t\r\n\t\t\r\n123456789012345678\t\"引用 \"\"確認\"\"\"\t";
+        const string selectedTable = "案件ID\t備考\r\n00123\t\r\n\t\r\n123456789012345678\t";
+        Clipboard.SetText("表変換前のクリップボード");
+        using (var local = new TextItemView(sourceTable, (_, _, _) => throw new InvalidOperationException("AI must not run")))
+        {
+            local.CreateControl();
+            local.ExtractTsvColumns("1,3");
+            Equal(selectedTable, local.Body, "TSV column extraction preserves empty rows trailing cells and long IDs");
+            Equal("表変換前のクリップボード", Clipboard.GetText(), "TSV review does not overwrite clipboard");
+            Equal(true, local.HandleShortcut(Keys.Escape), "Escape rejects TSV column review");
+            Equal(sourceTable, local.Body, "Reject keeps the source table unchanged");
+            local.ExtractTsvColumns("2,1");
+            Equal(true, local.Body.Contains("\"一段目\r\n二段目\"\t00123", StringComparison.Ordinal),
+                "TSV reorder preserves quoted cell newlines");
+            var reordered = local.Body;
+            Equal(true, local.HandleShortcut(Keys.Enter), "Enter accepts TSV column review");
+            Equal(true, local.CopyResult(), "Accepted TSV result copies explicitly");
+            Equal(reordered, Clipboard.GetText(), "Explicit copy writes only the reviewed TSV result");
+            local.ActionBar.Controls.OfType<Button>().Single(button => button.AccessibleName == "元に戻す").PerformClick();
+            Application.DoEvents();
+            Equal(sourceTable, local.Body, "Undo restores the table before column extraction");
+        }
+        using (var local = new TextItemView("ID\t式\r\n1\t=SUM(A1:A2)\r\n2", (_, _, _) => throw new InvalidOperationException("AI must not run")))
+        {
+            local.CreateControl();
+            local.ExtractTsvColumns("2");
+            Equal(true, local.Feedback.Contains("列数が不揃い", StringComparison.Ordinal) &&
+                local.Feedback.Contains("実行せず保持", StringComparison.Ordinal), "Uneven rows and formula-like values are disclosed");
+        }
         var (lines, _) = TextDiff.Compare("今日😀は晴れ", "明日😃は晴れ");
         var details = InlineDiff.Compare(lines);
         Equal(true, details.Contains(new InlineDiff.Span(0, 2, 2)), "Whole emoji removed");
