@@ -73,6 +73,8 @@ internal sealed partial class TextItemView
         };
         if (!string.IsNullOrEmpty(importedHtml))
             actions.Insert(0, ("取り込んだHTMLをMarkdown化（ローカル）", ConvertImportedHtmlToMarkdown));
+        if (!string.IsNullOrEmpty(importedRtf))
+            actions.Insert(0, ("取り込んだRTFをMarkdown化（ローカル）", ConvertImportedRtfToMarkdown));
         foreach (var preset in presets.Reverse())
             actions.Insert(0, ("★ " + preset.Label, () => _ = RunEditAsync(preset.Prompt, completion: preset.Completion)));
         QuickDialog.Choose(this, "変換レンズ", actions, prompt => _ = RunEditAsync(prompt));

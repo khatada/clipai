@@ -11,6 +11,7 @@ internal sealed partial class TextItemView
     private Action<bool>? navigate;
     private Font? editorFont;
     private string? importedHtml;
+    private string? importedRtf;
     private int tabColumns = 4;
     internal bool IsTemporary;
     internal PreviewForm? OwnerWindow;
@@ -64,6 +65,7 @@ internal sealed partial class TextItemView
     {
         if (formats.Count == 0) return;
         formats.TryGetValue(DataFormats.Html, out importedHtml);
+        formats.TryGetValue(DataFormats.Rtf, out importedRtf);
         var button = new IconButton("\uE8D2", "取り込み形式を切り替え");
         button.SetDescription("同じクリップボード項目のテキスト・HTML・RTFを切り替え");
         button.Click += (_, _) =>
@@ -106,6 +108,16 @@ internal sealed partial class TextItemView
         if (converted == result.Text) { status.Text = "Markdownへの変換結果は同じです"; return; }
         ShowSuggestion(result.Text, converted, "HTMLをローカルでMarkdown化", 0, 0, CompletionAction.Stay,
             local: true, additionalWarning: ClipboardFormatText.MarkdownLossWarning(importedHtml));
+    }
+
+    internal void ConvertImportedRtfToMarkdown()
+    {
+        if (Processing || difference is not null || suggestion is not null || string.IsNullOrEmpty(importedRtf)) return;
+        if (!ClipboardFormatText.TryRtfToMarkdown(importedRtf, out var converted))
+        { status.Text = "RTFをMarkdownへ変換できません"; return; }
+        if (converted == result.Text) { status.Text = "Markdownへの変換結果は同じです"; return; }
+        ShowSuggestion(result.Text, converted, "RTFをローカルでMarkdown化", 0, 0, CompletionAction.Stay,
+            local: true, additionalWarning: ClipboardFormatText.RtfMarkdownLossWarning(importedRtf));
     }
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]

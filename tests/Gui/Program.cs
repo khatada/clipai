@@ -829,6 +829,24 @@ internal static class Program
         var loss = ClipboardFormatText.MarkdownLossWarning(lossyHtml);
         Equal(true, loss.Contains("画像・埋め込み", StringComparison.Ordinal) && loss.Contains("表", StringComparison.Ordinal) &&
             loss.Contains("色・サイズ等の装飾", StringComparison.Ordinal), "Unsupported HTML is disclosed before acceptance");
+        string richRtf;
+        using (var fixture = new RichTextBox())
+        using (var bold = new Font(fixture.Font, FontStyle.Bold))
+        using (var italic = new Font(fixture.Font, FontStyle.Italic))
+        {
+            fixture.Text = "重要\r\n補足";
+            fixture.Select(0, 2);
+            fixture.SelectionFont = bold;
+            fixture.SelectionBullet = true;
+            fixture.Select(fixture.Text.IndexOf("補足", StringComparison.Ordinal), 2);
+            fixture.SelectionFont = italic;
+            richRtf = fixture.Rtf ?? throw new InvalidOperationException("RTF fixture was not created");
+        }
+        Equal(true, ClipboardFormatText.TryRtfToMarkdown(richRtf, out var rtfMarkdown), "Valid RTF converts locally");
+        Equal("- **重要**" + Environment.NewLine + "*補足*", rtfMarkdown, "RTF emphasis and bullet convert to Markdown");
+        var rtfLoss = ClipboardFormatText.RtfMarkdownLossWarning(@"{\rtf1\ansi\trowd\cellx100\field HYPERLINK}");
+        Equal(true, rtfLoss.Contains("表", StringComparison.Ordinal) && rtfLoss.Contains("リンク先", StringComparison.Ordinal),
+            "Unsupported RTF is disclosed before acceptance");
         Clipboard.SetText("変換前のクリップボード");
         using (var local = new TextItemView("重要 資料", (_, _, _) => throw new InvalidOperationException("AI must not run")))
         {
@@ -853,6 +871,17 @@ internal static class Program
             local.ActionBar.Controls.OfType<Button>().Single(button => button.AccessibleName == "元に戻す").PerformClick();
             Application.DoEvents();
             Equal("本文 値", local.Body, "Undo restores the pre-conversion body");
+        }
+        Clipboard.SetText("RTF変換前のクリップボード");
+        using (var local = new TextItemView("重要 補足", (_, _, _) => throw new InvalidOperationException("AI must not run")))
+        {
+            local.CreateControl();
+            local.OfferFormats("重要 補足", new Dictionary<string, string> { [DataFormats.Rtf] = richRtf });
+            local.ConvertImportedRtfToMarkdown();
+            Equal("- **重要**" + Environment.NewLine + "*補足*", local.Body, "Local RTF Markdown is reviewed as a suggestion");
+            Equal("RTF変換前のクリップボード", Clipboard.GetText(), "RTF review does not overwrite clipboard");
+            Equal(true, local.HandleShortcut(Keys.Escape), "Escape rejects local RTF review");
+            Equal("重要 補足", local.Body, "Reject keeps the RTF imported body unchanged");
         }
         var (lines, _) = TextDiff.Compare("今日😀は晴れ", "明日😃は晴れ");
         var details = InlineDiff.Compare(lines);
