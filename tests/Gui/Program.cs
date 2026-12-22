@@ -1875,6 +1875,10 @@ internal static class Program
                 // File.Replace in the child process can briefly lock the old snapshot.
                 // Retry only sharing/lock violations; invalid data and other failures propagate.
             }
+            catch (FileNotFoundException) when (timer.Elapsed < TimeSpan.FromSeconds(14))
+            {
+                // Atomic replacement briefly removes the destination before the new snapshot is visible.
+            }
             Thread.Sleep(25);
         }
         throw new InvalidOperationException($"The ClipAI window did not save {count} tabs.");
