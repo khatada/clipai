@@ -24,7 +24,6 @@ internal sealed partial class PreviewForm : Form
     private HashSet<Guid> savedImages = [];
     private HashSet<Guid> savingImageIds = [];
     private bool workspaceReady;
-    private bool workspaceSuppressedUntilRestart;
     private bool loadingRestoredImage;
     private bool workspaceDirty;
     private bool canRetrySave;
@@ -216,7 +215,6 @@ internal sealed partial class PreviewForm : Form
         {
             var old = appearance;
             appearance = dialog.SelectedSettings;
-            ApplyWorkspacePolicy(old.Llm.BusinessMode);
             bool displayChanged = (old.Wrap, old.LineNumbers, old.BodyFont, old.Points, old.TabColumns) !=
                 (appearance.Wrap, appearance.LineNumbers, appearance.BodyFont, appearance.Points, appearance.TabColumns);
             ApplyAppearance();
@@ -472,15 +470,6 @@ internal sealed partial class PreviewForm : Form
         if (directory is null)
             return false;
 
-        if (appearance.Llm.BusinessMode)
-        {
-            workspaceSuppressedUntilRestart = true;
-            workspaceReady = true;
-            ShowSaveStatus("業務モード: 自動保存・復元は無効です（既存データは保持）");
-            return false;
-        }
-
-
         try
         {
             workspace = new WorkspaceStore(directory);
@@ -582,7 +571,7 @@ internal sealed partial class PreviewForm : Form
 
     private void ScheduleWorkspaceSave()
     {
-        if (!workspaceReady || appearance.Llm.BusinessMode || workspaceSuppressedUntilRestart)
+        if (!workspaceReady)
             return;
 
         workspaceDirty = true;
@@ -645,7 +634,7 @@ internal sealed partial class PreviewForm : Form
 
     private Task<bool>? StartWorkspaceSave()
     {
-        if (appearance.Llm.BusinessMode || workspaceSuppressedUntilRestart || !workspaceDirty ||
+        if (!workspaceDirty ||
             workspace is not { } store || savingWorkspace is not null)
             return null;
 
@@ -727,34 +716,4 @@ internal sealed partial class PreviewForm : Form
         saveStatus.Visible = true;
     }
 
-    private void ApplyWorkspacePolicy(bool wasBusinessMode)
-    {
-        if (wasBusinessMode == appearance.Llm.BusinessMode || workspaceDirectory is null)
-            return;
-
-        if (appearance.Llm.BusinessMode)
-        {
-            workspaceSuppressedUntilRestart = true;
-            saveTimer.Stop();
-            if (savingWorkspace is { } pending)
-                CompleteWorkspaceSave(pending);
-            workspaceDirty = false;
-            canRetrySave = false;
-            workspace?.Dispose();
-            workspace = null;
-            savedImages.Clear();
-            ClearClosed(false);
-            ShowSaveStatus("業務モード: 自動保存・復元は無効です（既存データは保持）");
-            return;
-        }
-
-        // Tabs opened while business mode was active must not flow into the normal workspace.
-        // Keep the live session intact and resume persistence only in a new process.
-        workspaceSuppressedUntilRestart = true;
-        workspaceDirty = false;
-        canRetrySave = false;
-        workspace?.Dispose();
-        workspace = null;
-        ShowSaveStatus("通常モード: 自動保存・復元は次回起動から再開します");
-    }
 }
