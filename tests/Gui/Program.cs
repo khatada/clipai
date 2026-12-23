@@ -912,6 +912,62 @@ internal static class Program
             Equal(true, local.Feedback.Contains("列数が不揃い", StringComparison.Ordinal) &&
                 local.Feedback.Contains("実行せず保持", StringComparison.Ordinal), "Uneven rows and formula-like values are disclosed");
         }
+        const string sixColumnSource = "案件ID\t担当\t金額\t担当\t\t期日\r\n00123\t佐藤\t1000\t鈴木\t\t2026-12-23";
+        const string sixColumnResult = "期日\t案件ID\t担当\r\n2026-12-23\t00123\t鈴木";
+        Clipboard.SetText("列指定前のクリップボード");
+        using (var local = new TextItemView(sixColumnSource, (_, _, _) => throw new InvalidOperationException("AI must not run")))
+        {
+            local.CreateControl();
+            var (reference, width) = local.TsvColumnReference();
+            Equal(6, width, "TSV column reference reports the first-record width");
+            Equal(true, reference.Contains("1  案件ID", StringComparison.Ordinal) &&
+                reference.Contains("4  担当", StringComparison.Ordinal) &&
+                reference.Contains("5  [空欄]", StringComparison.Ordinal) &&
+                reference.Contains("6  期日", StringComparison.Ordinal),
+                "TSV column reference numbers duplicate and empty first-record cells without treating them as headers");
+            local.ExtractTsvColumns("-1");
+            Equal(sixColumnSource, local.Body, "Negative TSV column specification is rejected instead of extracting digits");
+            local.ExtractTsvColumns("1x3");
+            Equal(sixColumnSource, local.Body, "Mixed TSV column specification is rejected instead of extracting digits");
+            Equal(true, local.Feedback.Contains("1,3 の形式", StringComparison.Ordinal),
+                "Invalid TSV column specification explains the correct format in place");
+            Exception? dialogFailure = null;
+            var dialogVerified = false;
+            local.BeginInvoke((Action)(() =>
+            {
+                try
+                {
+                    var dialog = Application.OpenForms.Cast<Form>().Single(form => form.Text == "TSVの列を抽出");
+                    var input = Descendants(dialog).OfType<TextBox>().Single(box => !box.ReadOnly);
+                    var referenceBox = Descendants(dialog).OfType<TextBox>().Single(box => box.ReadOnly);
+                    Equal(true, referenceBox.Text.Contains("5  [空欄]", StringComparison.Ordinal),
+                        "TSV column dialog shows the numbered first-record reference");
+                    input.Focus();
+                    input.SelectAll();
+                    SendKeys.SendWait("1x3{ENTER}");
+                    Equal(true, dialog.Visible && Descendants(dialog).OfType<Label>().Any(label =>
+                        label.Text.Contains("1,3 の形式", StringComparison.Ordinal)),
+                        "Invalid keyed column input stays in the same dialog for correction");
+                    input.SelectAll();
+                    SendKeys.SendWait("6,1,4{ENTER}");
+                    dialogVerified = true;
+                }
+                catch (Exception ex)
+                {
+                    dialogFailure = ex;
+                    Application.OpenForms.Cast<Form>().FirstOrDefault(form => form.Text == "TSVの列を抽出")?.Close();
+                }
+            }));
+            local.PromptTsvColumnExtraction();
+            if (dialogFailure is not null) throw dialogFailure;
+            Equal(true, dialogVerified, "TSV column dialog accepts corrected keyboard input");
+            Equal(sixColumnResult, local.Body, "TSV column selection uses the requested order and preserves the leading-zero ID");
+            Equal("列指定前のクリップボード", Clipboard.GetText(), "TSV column preview keeps clipboard unchanged");
+            Equal(true, local.HandleShortcut(Keys.Enter), "Enter accepts ordered TSV column review");
+            local.ActionBar.Controls.OfType<Button>().Single(button => button.AccessibleName == "元に戻す").PerformClick();
+            Application.DoEvents();
+            Equal(sixColumnSource, local.Body, "Ordered TSV column selection is one undo step");
+        }
         const string filterSource = "案件ID\t状態\t備考\r\n00123\t確認\t\r\n\t\t\r\n123456789012345678\t完了\t\"引用 \"\"確認\"\"\"\r\n00456\t確認\t\"一段目\r\n二段目\"";
         const string filteredRows = "案件ID\t状態\t備考\r\n00123\t確認\t\r\n00456\t確認\t\"一段目\r\n二段目\"";
         Clipboard.SetText("行抽出前のクリップボード");
