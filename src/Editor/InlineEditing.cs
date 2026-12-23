@@ -289,22 +289,66 @@ internal sealed partial class TextItemView
 
     internal void PromptTsvColumnExtraction()
     {
-        var specification = QuickDialog.Input(this, "TSVの列を抽出", "列番号を順番に入力（例: 1,3）");
+        var (reference, width) = TsvColumnReference();
+        var specification = QuickDialog.InputWithReference(this, "TSVの列を抽出", "列番号を順番に入力（例: 1,3）",
+            reference, value => ValidateTsvColumnSpecification(value, width));
         if (specification is not null) ExtractTsvColumns(specification);
+    }
+
+    internal (string Reference, int Width) TsvColumnReference()
+    {
+        int start = result.SelectionLength > 0 ? result.SelectionStart : 0;
+        int length = result.SelectionLength > 0 ? result.SelectionLength : result.TextLength;
+        try
+        {
+            var rows = ParseDelimited(result.Text.Substring(start, length), '\t');
+            var first = rows.FirstOrDefault() ?? [];
+            int width = rows.Count == 0 ? 0 : rows.Max(row => row.Count);
+            var lines = Enumerable.Range(0, width)
+                .Select(index => $"{index + 1}  {ReferenceCell(index < first.Count ? first[index] : "")}");
+            return ($"先頭行のセル（参考）{Environment.NewLine}{string.Join(Environment.NewLine, lines)}", width);
+        }
+        catch (FormatException)
+        {
+            return ("先頭行のセルを読み取れません（TSVの引用符を確認してください）", 0);
+        }
+    }
+
+    private static string ReferenceCell(string value)
+    {
+        if (value.Length == 0) return "[空欄]";
+        var display = value.Replace("\r\n", " ↵ ", StringComparison.Ordinal)
+            .Replace("\r", " ↵ ", StringComparison.Ordinal).Replace("\n", " ↵ ", StringComparison.Ordinal)
+            .Replace("\t", " ⇥ ", StringComparison.Ordinal);
+        return display.Length <= 80 ? display : display[..77] + "…";
+    }
+
+    private static bool TryParseTsvColumnSpecification(string specification, out List<int> columns)
+    {
+        columns = [];
+        if (!Regex.IsMatch(specification, @"^\s*[1-9]\d*\s*(?:,\s*[1-9]\d*\s*)*$", RegexOptions.CultureInvariant))
+            return false;
+        foreach (var part in specification.Split(','))
+        {
+            if (!int.TryParse(part.Trim(), out int column)) return false;
+            columns.Add(column - 1);
+        }
+        return columns.Count > 0;
+    }
+
+    private static string? ValidateTsvColumnSpecification(string specification, int width)
+    {
+        if (!TryParseTsvColumnSpecification(specification, out var columns))
+            return "列番号は 1,3 の形式で入力してください";
+        if (width <= 0) return "先頭行を読み取れません";
+        return columns.Any(column => column >= width) ? $"列は1〜{width}で指定してください" : null;
     }
 
     internal void ExtractTsvColumns(string specification)
     {
         if (Processing || difference is not null || suggestion is not null) return;
-        var columns = new List<int>();
-        foreach (Match match in Regex.Matches(specification, @"\d+", RegexOptions.CultureInvariant))
-        {
-            if (!int.TryParse(match.Value, out int column) || column <= 0)
-            { status.Text = "列番号を確認してください"; return; }
-            columns.Add(column - 1);
-        }
-        if (columns.Count == 0)
-        { status.Text = "列番号を入力してください"; return; }
+        if (!TryParseTsvColumnSpecification(specification, out var columns))
+        { status.Text = "列番号は 1,3 の形式で入力してください"; return; }
         int start = result.SelectionLength > 0 ? result.SelectionStart : 0;
         int length = result.SelectionLength > 0 ? result.SelectionLength : result.TextLength;
         var input = result.Text.Substring(start, length);
