@@ -366,6 +366,51 @@ internal sealed partial class TextItemView
         catch (FormatException) { status.Text = "TSVの引用符を確認してください"; }
     }
 
+    internal void PromptTsvRowSort()
+    {
+        var columnText = QuickDialog.Input(this, "TSVの行を並べ替え", "文字列順で比べる列番号（先頭行は見出しとして残します）");
+        if (columnText is null) return;
+        QuickDialog.Choose(this, "TSVの並べ替え順", [
+            ("昇順（文字列）", () => SortTsvRows(columnText, descending: false)),
+            ("降順（文字列）", () => SortTsvRows(columnText, descending: true))
+        ]);
+    }
+
+    internal void SortTsvRows(string columnText, bool descending)
+    {
+        if (Processing || difference is not null || suggestion is not null) return;
+        if (!int.TryParse(columnText.Trim(), out int column) || column <= 0)
+        { status.Text = "列番号を確認してください"; return; }
+        int start = result.SelectionLength > 0 ? result.SelectionStart : 0;
+        int length = result.SelectionLength > 0 ? result.SelectionLength : result.TextLength;
+        var input = result.Text.Substring(start, length);
+        try
+        {
+            var rows = ParseDelimited(input, '\t');
+            int width = rows.Count == 0 ? 0 : rows.Max(row => row.Count);
+            if (column > width)
+            { status.Text = $"列は1〜{width}で指定してください"; return; }
+            var indexed = rows.Skip(1).Select((row, index) => (Row: row, Index: index));
+            var ordered = descending
+                ? indexed.OrderByDescending(item => column <= item.Row.Count ? item.Row[column - 1] : "", StringComparer.Ordinal)
+                    .ThenBy(item => item.Index)
+                : indexed.OrderBy(item => column <= item.Row.Count ? item.Row[column - 1] : "", StringComparer.Ordinal)
+                    .ThenBy(item => item.Index);
+            var sorted = rows.Take(1).Concat(ordered.Select(item => item.Row)).ToArray();
+            var converted = WriteDelimited(sorted, '\t');
+            var after = result.Text.Remove(start, length).Insert(start, converted);
+            if (after == result.Text) { status.Text = "すでに指定した順序です"; return; }
+            var warnings = new List<string> { "文字列順です（数値・日付へ変換しません）" };
+            if (rows.Select(row => row.Count).Distinct().Skip(1).Any())
+                warnings.Add("列数が不揃いの行は不足セルを空欄として比較しました");
+            if (sorted.SelectMany(row => row).Any(IsFormulaLike))
+                warnings.Add("=、+、-、@で始まるセルがあります（値は実行せず保持）");
+            ShowSuggestion(result.Text, after, $"TSV列 {column} を文字列{(descending ? "降順" : "昇順")}で並べ替え",
+                start, length, CompletionAction.Stay, local: true, additionalWarning: string.Join("  ·  ", warnings));
+        }
+        catch (FormatException) { status.Text = "TSVの引用符を確認してください"; }
+    }
+
     private string Extra(string name, string input)
     {
         if (name is "全角" or "半角" or "ひらがな" or "カタカナ")

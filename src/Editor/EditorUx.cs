@@ -77,6 +77,7 @@ internal sealed partial class TextItemView
             actions.Insert(0, ("取り込んだRTFをMarkdown化（ローカル）", ConvertImportedRtfToMarkdown));
         if (result.Text.Contains('\t'))
         {
+            actions.Insert(0, ("TSVの行を並べ替え（ローカル）", PromptTsvRowSort));
             actions.Insert(0, ("TSVの行を抽出（ローカル）", PromptTsvRowExtraction));
             actions.Insert(0, ("TSVの列を抽出（ローカル）", PromptTsvColumnExtraction));
         }
