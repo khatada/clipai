@@ -933,6 +933,31 @@ internal static class Program
             Application.DoEvents();
             Equal(filterSource, local.Body, "Undo restores rows before extraction");
         }
+        const string sortSource = "案件ID\t順序\t備考\r\nA\t2\t先\r\nB\t010\t\"一段目\r\n二段目\"\r\nC\t10\t=保持\r\nD\t2\t後";
+        const string sortedAscending = "案件ID\t順序\t備考\r\nB\t010\t\"一段目\r\n二段目\"\r\nC\t10\t=保持\r\nA\t2\t先\r\nD\t2\t後";
+        const string sortedDescending = "案件ID\t順序\t備考\r\nA\t2\t先\r\nD\t2\t後\r\nC\t10\t=保持\r\nB\t010\t\"一段目\r\n二段目\"";
+        Clipboard.SetText("並べ替え前のクリップボード");
+        using (var local = new TextItemView(sortSource, (_, _, _) => throw new InvalidOperationException("AI must not run")))
+        {
+            local.CreateControl();
+            local.SortTsvRows("2", descending: false);
+            Equal(sortedAscending, local.Body, "TSV sort uses explicit text order and preserves quoted newlines");
+            Equal(true, local.Body.IndexOf("A\t2", StringComparison.Ordinal) < local.Body.IndexOf("D\t2", StringComparison.Ordinal),
+                "TSV sort keeps source order when keys are equal");
+            Equal(true, local.Feedback.Contains("数値・日付へ変換しません", StringComparison.Ordinal) &&
+                local.Feedback.Contains("実行せず保持", StringComparison.Ordinal), "TSV sort discloses text order and formula-like values");
+            Equal("並べ替え前のクリップボード", Clipboard.GetText(), "TSV sort review does not overwrite clipboard");
+            Equal(true, local.HandleShortcut(Keys.Escape), "Escape rejects TSV sort review");
+            Equal(sortSource, local.Body, "Reject keeps source row order");
+            local.SortTsvRows("2", descending: true);
+            Equal(sortedDescending, local.Body, "TSV descending sort keeps whole rows and text values");
+            Equal(true, local.Body.IndexOf("A\t2", StringComparison.Ordinal) < local.Body.IndexOf("D\t2", StringComparison.Ordinal),
+                "Descending TSV sort remains stable for equal keys");
+            Equal(true, local.HandleShortcut(Keys.Enter), "Enter accepts TSV sort review");
+            local.ActionBar.Controls.OfType<Button>().Single(button => button.AccessibleName == "元に戻す").PerformClick();
+            Application.DoEvents();
+            Equal(sortSource, local.Body, "Undo restores rows before sorting");
+        }
         var (lines, _) = TextDiff.Compare("今日😀は晴れ", "明日😃は晴れ");
         var details = InlineDiff.Compare(lines);
         Equal(true, details.Contains(new InlineDiff.Span(0, 2, 2)), "Whole emoji removed");
