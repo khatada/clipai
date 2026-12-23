@@ -199,6 +199,52 @@ internal static class QuickDialog
         return dialog.ShowDialog(owner) == DialogResult.OK ? box.Text : null;
     }
 
+    internal static string? InputWithReference(Control owner, string title, string initial, string reference,
+        Func<string, string?> validate)
+    {
+        using var dialog = Create(owner, title, 250);
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var box = new TextBox { Dock = DockStyle.Top, Text = initial, AccessibleName = title };
+        var referenceBox = new TextBox
+        {
+            Dock = DockStyle.Fill,
+            Multiline = true,
+            ReadOnly = true,
+            TabStop = false,
+            ScrollBars = ScrollBars.Both,
+            WordWrap = false,
+            Text = reference,
+            AccessibleName = "先頭行のセル（参考）"
+        };
+        var error = new Label { Dock = DockStyle.Top, AutoSize = true, ForeColor = Color.Firebrick };
+        var ok = new Button { Dock = DockStyle.Right, Text = "OK", AutoSize = true };
+        ok.Click += (_, _) =>
+        {
+            var message = validate(box.Text);
+            if (message is null)
+                dialog.DialogResult = DialogResult.OK;
+            else
+            {
+                error.Text = message;
+                box.Focus();
+                box.SelectAll();
+            }
+        };
+        layout.Controls.Add(box, 0, 0);
+        layout.Controls.Add(referenceBox, 0, 1);
+        layout.Controls.Add(error, 0, 2);
+        layout.Controls.Add(ok, 0, 3);
+        dialog.Controls.Add(layout);
+        dialog.AcceptButton = ok;
+        dialog.Shown += (_, _) => { box.Focus(); box.SelectAll(); };
+        WindowAppearance.ApplyPalette(dialog, owner.FindForm() is PreviewForm { DarkMode: true });
+        return dialog.ShowDialog(owner) == DialogResult.OK ? box.Text : null;
+    }
+
     private static Form Create(Control owner, string title, int height)
     {
         var dialog = new Form { Text = title, ClientSize = new Size(470, height), Padding = new Padding(10),
