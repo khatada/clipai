@@ -296,6 +296,7 @@ internal static class Program
         CheckConfiguredOcr(window, tabs, imageRequests);
         Console.WriteLine("PASS: screenshot OCR consent, configured LLM request, editable text tab");
         window.Close();
+        CheckMixedNote();
         CheckInlineDiff();
         CheckPrioritySuggestionFlow();
         CheckBatchEditing();
@@ -814,6 +815,25 @@ internal static class Program
                 Content = new StringContent("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"抽出された文字"}]}]}""")
             };
         }
+    }
+
+    private static void CheckMixedNote()
+    {
+        using var window = new Form();
+        using var note = new MixedNote();
+        window.Controls.Add(note);
+        window.Show();
+        note.Text = "前の段落\n後の段落";
+        note.Select("前の段落\n".Length, 0);
+        using var image = new Bitmap(36, 24);
+        image.SetPixel(8, 8, Color.DarkOrange);
+        Clipboard.SetImage(image);
+        note.PasteContent();
+        var saved = note.Capture("画像メモ");
+        Equal(true, saved.NoteRtf!.Contains(@"\pict", StringComparison.Ordinal), "Screenshot is embedded in the note");
+        using var restored = new MixedNote(saved.NoteRtf);
+        Equal(note.Text, restored.Text, "Restored note preserves text order");
+        Equal(true, restored.Rtf.Contains(@"\pict", StringComparison.Ordinal), "Restored note retains the image");
     }
 
     private static void CheckInlineDiff()
