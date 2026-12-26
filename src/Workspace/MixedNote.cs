@@ -1,5 +1,6 @@
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 
 internal sealed class MixedNote : RichTextBox
 {
@@ -12,10 +13,39 @@ internal sealed class MixedNote : RichTextBox
         Font = WindowAppearance.BodyFont;
         if (rtf is not null) Rtf = rtf;
         ClearUndo();
+        var menu = new ContextMenuStrip();
+        var copyPicture = menu.Items.Add("選択した画像を原寸でコピー");
+        copyPicture.Click += (_, _) =>
+        {
+            if (!CopySelectedPicture()) System.Media.SystemSounds.Beep.Play();
+        };
+        menu.Opening += (_, _) => copyPicture.Enabled = SelectionLength == 1;
+        ContextMenuStrip = menu;
+        Disposed += (_, _) => menu.Dispose();
     }
 
     internal WorkspaceItem CaptureWorkspaceItem(string title) =>
         new(title, "", "", "", false, null, NoteRtf: Rtf);
+
+    internal bool CopySelectedPicture()
+    {
+        if (SelectionLength != 1 || SelectedRtf is not { } rtf) return false;
+        try
+        {
+            var picture = Regex.Match(rtf, @"\\pict\b[^{}]*?\\pngblip(?:\\[a-z]+-?\d* *|\s)*(?<hex>[0-9A-Fa-f\s]+)\}",
+                RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+            if (!picture.Success) return false;
+            var hex = picture.Groups["hex"].Value;
+            using var source = new MemoryStream(Convert.FromHexString(string.Concat(hex.Where(c => !char.IsWhiteSpace(c)))));
+            using var image = Image.FromStream(source);
+            Clipboard.SetImage(image);
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or ExternalException or RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
 
     internal void PasteContent()
     {
@@ -55,6 +85,7 @@ internal sealed class MixedNote : RichTextBox
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == (Keys.Control | Keys.C) && CopySelectedPicture()) return true;
         if (keyData is (Keys.Control | Keys.V) or (Keys.Shift | Keys.Insert))
         {
             PasteContent();
