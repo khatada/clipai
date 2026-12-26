@@ -297,6 +297,7 @@ internal static class Program
         Console.WriteLine("PASS: screenshot OCR consent, configured LLM request, editable text tab");
         window.Close();
         CheckMixedNote();
+        MeasureMixedNoteCapture();
         CheckInlineDiff();
         CheckPrioritySuggestionFlow();
         CheckBatchEditing();
@@ -907,6 +908,38 @@ internal static class Program
         finally { directory.Delete(recursive: true); }
 
         static int CountImages(string? rtf) => System.Text.RegularExpressions.Regex.Matches(rtf ?? "", @"\\pict\b").Count;
+    }
+
+    private static void MeasureMixedNoteCapture()
+    {
+        using var note = new MixedNote();
+        note.CreateControl();
+        var random = new Random(20261227);
+        using var image = new Bitmap(3840, 2160, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+        var bytes = new byte[3840 * 2160 * 3];
+        for (int i = 0; i < 2; i++)
+        {
+            random.NextBytes(bytes);
+            var data = image.LockBits(new Rectangle(Point.Empty, image.Size), System.Drawing.Imaging.ImageLockMode.WriteOnly, image.PixelFormat);
+            try { Marshal.Copy(bytes, 0, data.Scan0, bytes.Length); }
+            finally { image.UnlockBits(data); }
+            Clipboard.SetImage(image);
+            note.Select(note.TextLength, 0);
+            note.PasteContent();
+        }
+        var elapsed = Stopwatch.StartNew();
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        var first = note.DocumentRtf;
+        Console.WriteLine($"Mixed note 2×4K initial capture: {elapsed.ElapsedMilliseconds} ms, {first.Length:N0} RTF chars, {GC.GetAllocatedBytesForCurrentThread() - allocated:N0} managed bytes allocated");
+        elapsed.Restart();
+        allocated = GC.GetAllocatedBytesForCurrentThread();
+        var repeated = note.Rtf;
+        Console.WriteLine($"Mixed note uncached repeat: {elapsed.ElapsedMilliseconds} ms, {GC.GetAllocatedBytesForCurrentThread() - allocated:N0} managed bytes allocated");
+        elapsed.Restart();
+        allocated = GC.GetAllocatedBytesForCurrentThread();
+        var cached = note.DocumentRtf;
+        Console.WriteLine($"Mixed note cached repeat: {elapsed.Elapsed.TotalMilliseconds:F3} ms, {GC.GetAllocatedBytesForCurrentThread() - allocated:N0} managed bytes allocated");
+        Equal(true, ReferenceEquals(first, cached) && repeated == cached, "Unchanged note reuses the same RTF snapshot");
     }
 
     private static void CheckInlineDiff()
