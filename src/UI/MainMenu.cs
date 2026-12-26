@@ -61,6 +61,7 @@ internal sealed partial class PreviewForm
         {
             var hasContent = Editor() is not null || Picture() is not null;
             m.Add("新規タブ", NewDraft, "Ctrl+N");
+            m.Add("新規画像メモ", NewMixedNote);
             m.Add("開く…", OpenFiles, "Ctrl+O");
             var recent = m.Sub("最近使ったファイル");
             var files = RecentFiles();
