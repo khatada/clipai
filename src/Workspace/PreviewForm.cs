@@ -421,10 +421,10 @@ internal sealed partial class PreviewForm : Form
         ScheduleWorkspaceSave();
     }
 
-    private void NewMixedNote()
+    private void NewMixedNote(bool temporary)
     {
         var note = new MixedNote();
-        AddItem("画像メモ", note);
+        AddItem("画像メモ", note, temporary: temporary);
         note.Focus();
     }
 
@@ -440,9 +440,9 @@ internal sealed partial class PreviewForm : Form
             textView.WorkspaceChanged += ScheduleWorkspaceSave;
         }
         if (view is ImageItemView image) image.IsTemporary = temporary;
-        if (view is MixedNote note) note.TextChanged += (_, _) => ScheduleWorkspaceSave();
         var item = new TabPage(title) { Name = temporary ? "private" : "", ToolTipText = title, Tag = deferredImage };
         RegisterFileState(item, deferredImage, dirty);
+        if (view is MixedNote note) note.TextChanged += (_, _) => MarkFileDirty(item);
         if (view is TextItemView body)
             body.BodyChanged += () => MarkFileDirty(item);
         if (view is not null)
@@ -465,7 +465,7 @@ internal sealed partial class PreviewForm : Form
         if (item.NoteRtf is { } rtf)
         {
             var note = new MixedNote(rtf);
-            note.TextChanged += (_, _) => ScheduleWorkspaceSave();
+            note.TextChanged += (_, _) => MarkFileDirty(page);
             page.Controls.Add(note);
             page.Tag = null;
             WindowAppearance.ApplyPalette(note, DarkMode);
@@ -673,7 +673,7 @@ internal sealed partial class PreviewForm : Form
                 else if (view is TextItemView text)
                     items.Add(CaptureFileState(tab, text.CaptureWorkspaceItem(tab.Text)));
                 else if (view is MixedNote note)
-                    items.Add(note.CaptureWorkspaceItem(tab.Text));
+                    items.Add(CaptureFileState(tab, note.CaptureWorkspaceItem(tab.Text)));
                 else if (tab.Tag is WorkspaceItem deferredImage)
                     items.Add(CaptureFileState(tab, deferredImage with { Title = tab.Text }));
             }
