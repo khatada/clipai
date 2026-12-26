@@ -861,7 +861,8 @@ internal static class Program
             Application.DoEvents();
             var restored = Find<MixedNote>(reopened);
             Equal(2, CountImages(restored.Rtf), "Both images survive saving while the note is inactive");
-            Equal("検証前\n比較\n検証後", restored.Text.Replace("\uFFFC", "", StringComparison.Ordinal).ReplaceLineEndings("\n"),
+            // RichEdit exposes each embedded picture as a space in its plain text projection.
+            Equal("検証前\n 比較\n 検証後", restored.Text.Replace("\uFFFC", " ", StringComparison.Ordinal).ReplaceLineEndings("\n"),
                 "Restored note preserves text order");
             reopened.Close();
         }
