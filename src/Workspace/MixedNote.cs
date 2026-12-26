@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 
 internal sealed class MixedNote : RichTextBox
 {
+    private string? savedRtf;
     internal MixedNote(string? rtf = null)
     {
         Dock = DockStyle.Fill;
@@ -12,6 +13,8 @@ internal sealed class MixedNote : RichTextBox
         AcceptsTab = true;
         Font = WindowAppearance.BodyFont;
         if (rtf is not null) Rtf = rtf;
+        savedRtf = rtf;
+        TextChanged += (_, _) => savedRtf = null;
         ClearUndo();
         var menu = new ContextMenuStrip();
         var copyPicture = menu.Items.Add("選択した画像を原寸でコピー");
@@ -25,7 +28,9 @@ internal sealed class MixedNote : RichTextBox
     }
 
     internal WorkspaceItem CaptureWorkspaceItem(string title) =>
-        new(title, "", "", "", false, null, NoteRtf: Rtf);
+        new(title, "", "", "", false, null, NoteRtf: DocumentRtf);
+
+    internal string DocumentRtf => savedRtf ??= Rtf ?? throw new InvalidOperationException("画像メモを取得できません。");
 
     internal bool CopySelectedPicture()
     {
@@ -54,7 +59,8 @@ internal sealed class MixedNote : RichTextBox
             using var image = Clipboard.GetImage();
             if (image is null)
             {
-                SelectedText = Clipboard.GetText();
+                var text = Clipboard.GetText();
+                if (text.Length > 0) SelectedText = text;
                 return;
             }
 
