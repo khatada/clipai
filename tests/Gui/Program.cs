@@ -819,21 +819,55 @@ internal static class Program
 
     private static void CheckMixedNote()
     {
-        using var window = new Form();
-        using var note = new MixedNote();
-        window.Controls.Add(note);
-        window.Show();
-        note.Text = "前の段落\n後の段落";
-        note.Select("前の段落\n".Length, 0);
-        using var image = new Bitmap(36, 24);
-        image.SetPixel(8, 8, Color.DarkOrange);
-        Clipboard.SetImage(image);
-        note.PasteContent();
-        var saved = note.Capture("画像メモ");
-        Equal(true, saved.NoteRtf!.Contains(@"\pict", StringComparison.Ordinal), "Screenshot is embedded in the note");
-        using var restored = new MixedNote(saved.NoteRtf);
-        Equal(note.Text, restored.Text, "Restored note preserves text order");
-        Equal(true, restored.Rtf.Contains(@"\pict", StringComparison.Ordinal), "Restored note retains the image");
+        var directory = Directory.CreateTempSubdirectory("clipai-mixed-note-");
+        try
+        {
+            using (var window = new PreviewForm(workspaceDirectory: directory.FullName))
+            {
+                window.Show();
+                Application.DoEvents();
+                MenuClick(window, "ファイル", "新規画像メモ");
+                var note = Find<MixedNote>(window);
+                note.Text = "検証前\n比較\n検証後";
+                using var first = new Bitmap(36, 24);
+                using var second = new Bitmap(note.ClientSize.Width + 100, 80);
+                first.SetPixel(8, 8, Color.DarkOrange);
+                second.SetPixel(10, 12, Color.DarkBlue);
+                PasteAt("比較", first);
+                Equal(1, CountImages(note.Rtf), "First screenshot is embedded");
+                PasteAt("検証後", second);
+                Equal(2, CountImages(note.Rtf), "Second screenshot is embedded independently");
+                note.Undo();
+                Equal(1, CountImages(note.Rtf), "Undo removes only the second screenshot");
+                note.Redo();
+                Equal(2, CountImages(note.Rtf), "Redo restores the second screenshot");
+                MenuClick(window, "ファイル", "新規タブ");
+                window.Close();
+
+                void PasteAt(string paragraph, Bitmap image)
+                {
+                    note.Focus();
+                    note.Select(note.Text.IndexOf(paragraph, StringComparison.Ordinal), 0);
+                    Clipboard.SetImage(image);
+                    SendKeys.SendWait("^v");
+                    Application.DoEvents();
+                }
+            }
+            using var reopened = new PreviewForm(workspaceDirectory: directory.FullName);
+            reopened.Show();
+            Application.DoEvents();
+            var tabs = Find<TabControl>(reopened);
+            tabs.SelectedTab = tabs.TabPages.Cast<TabPage>().Single(tab => tab.Text.StartsWith("画像メモ", StringComparison.Ordinal));
+            Application.DoEvents();
+            var restored = Find<MixedNote>(reopened);
+            Equal(2, CountImages(restored.Rtf), "Both images survive saving while the note is inactive");
+            Equal("検証前\n比較\n検証後", restored.Text.Replace("\uFFFC", "", StringComparison.Ordinal).ReplaceLineEndings("\n"),
+                "Restored note preserves text order");
+            reopened.Close();
+        }
+        finally { directory.Delete(recursive: true); }
+
+        static int CountImages(string rtf) => System.Text.RegularExpressions.Regex.Matches(rtf, @"\\pict\b").Count;
     }
 
     private static void CheckInlineDiff()
