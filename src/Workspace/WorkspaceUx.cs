@@ -133,6 +133,8 @@ internal sealed partial class PreviewForm
         }
         else if (page.Controls[0] is ImageItemView image)
             AttachItem(page.Text + " (コピー)", CreateImageView((Image)image.Image.Clone()), temporary: Temporary(page));
+        else if (page.Controls[0] is MixedNote note)
+            AttachItem(page.Text + " (コピー)", new MixedNote(note.DocumentRtf), temporary: Temporary(page));
         ScheduleWorkspaceSave();
     }
 

@@ -61,6 +61,8 @@ internal sealed partial class PreviewForm
         {
             var hasContent = Editor() is not null || Picture() is not null;
             m.Add("新規タブ", NewDraft, "Ctrl+N");
+            m.Add("新規画像メモ", () => NewMixedNote(false));
+            m.Add("新規一時画像メモ", () => NewMixedNote(true));
             m.Add("開く…", OpenFiles, "Ctrl+O");
             var recent = m.Sub("最近使ったファイル");
             var files = RecentFiles();
@@ -70,7 +72,7 @@ internal sealed partial class PreviewForm
                 foreach (var path in files)
                     recent.Add(Path.GetFileName(path), () => OpenRecent(path));
             m.Add("上書き保存", SaveTab, "Ctrl+S", hasContent);
-            m.Add("名前を付けて保存…", SaveTabAs, "Ctrl+Shift+S", hasContent);
+            m.Add("名前を付けて保存…", SaveTabAs, "Ctrl+Shift+S", hasContent || tabs.SelectedTab is { } page && View(page) is MixedNote);
             var encoding = m.Sub("文字コード");
             encoding.Add("UTF-8", () => SetFileEncoding("utf-8"), enabled: Editor() is not null, check: FileEncodingIs("utf-8"));
             encoding.Add("UTF-8 (BOM付き)", () => SetFileEncoding("utf-8-bom"), enabled: Editor() is not null, check: FileEncodingIs("utf-8-bom"));
