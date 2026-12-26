@@ -157,7 +157,8 @@ internal sealed partial class PreviewForm
         if (page is null || page.IsDisposed) return false;
         var editor = View(page) as TextItemView;
         var picture = View(page) as ImageItemView;
-        if (editor is null && picture is null) return false;
+        var note = View(page) as MixedNote;
+        if (editor is null && picture is null && note is null) return false;
         var state = FileState(page);
         var path = saveAs ? null : state.Path;
         if (testPath is not null)
@@ -167,7 +168,8 @@ internal sealed partial class PreviewForm
             using var dialog = new SaveFileDialog
             {
                 Title = "名前を付けて保存", AddExtension = true, OverwritePrompt = true, RestoreDirectory = true,
-                Filter = picture is null ? "テキスト (*.txt)|*.txt|Markdown (*.md)|*.md" : "PNG (*.png)|*.png",
+                Filter = note is not null ? "画像付きメモ (*.rtf)|*.rtf" :
+                    picture is null ? "テキスト (*.txt)|*.txt|Markdown (*.md)|*.md" : "PNG (*.png)|*.png",
                 FileName = state.Path is null ? page.Text : Path.GetFileName(state.Path)
             };
             if (dialog.ShowDialog(this) != DialogResult.OK) return false;
@@ -187,10 +189,23 @@ internal sealed partial class PreviewForm
 
         try
         {
+            if (note is not null && !string.Equals(Path.GetExtension(path), ".rtf", StringComparison.OrdinalIgnoreCase))
+            {
+                status.Text = "画像を保持するには .rtf で保存してください。";
+                return false;
+            }
             BackupExisting(path);
-            ExportFile(path, editor?.ExportText, picture?.Image, state.EncodingName, state.NewLine);
-            BindFile(page, path, state.EncodingName, state.NewLine, dirty: false);
-            AddRecent(path);
+            ExportFile(path, note?.DocumentRtf ?? editor?.ExportText, picture?.Image, state.EncodingName, state.NewLine);
+            if (note is null)
+            {
+                BindFile(page, path, state.EncodingName, state.NewLine, dirty: false);
+                AddRecent(path);
+            }
+            else
+            {
+                state.Dirty = false;
+                tabs.Invalidate();
+            }
             status.Text = $"保存しました  ·  {Path.GetFileName(path)}";
             ScheduleWorkspaceSave();
             return true;
