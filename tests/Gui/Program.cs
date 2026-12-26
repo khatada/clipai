@@ -869,7 +869,10 @@ internal static class Program
             restored.Select(restored.Text.IndexOf("検証後", StringComparison.Ordinal) - 1, 1);
             Clipboard.SetText("コピー前");
             SendKeys.SendWait("^c");
-            using var copied = Clipboard.GetImage() ?? throw new InvalidOperationException("No selected image on clipboard.");
+            using var copied = Clipboard.GetImage() ?? throw new InvalidOperationException(
+                $"No selected image on clipboard. Selection length: {restored.SelectionLength}. RTF controls: " +
+                string.Join(", ", System.Text.RegularExpressions.Regex.Matches(restored.SelectedRtf ?? "", @"\\[a-z]+-?\d*")
+                    .Select(match => match.Value).Take(60)));
             Equal(second.Size, copied.Size, "Clipboard image has its original dimensions");
             using var pixels = new Bitmap(copied);
             for (int y = 0; y < second.Height; y++)
