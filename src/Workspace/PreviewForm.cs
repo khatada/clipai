@@ -673,7 +673,7 @@ internal sealed partial class PreviewForm : Form
                 else if (view is TextItemView text)
                     items.Add(CaptureFileState(tab, text.CaptureWorkspaceItem(tab.Text)));
                 else if (view is MixedNote note)
-                    items.Add(note.Capture(tab.Text));
+                    items.Add(note.CaptureWorkspaceItem(tab.Text));
                 else if (tab.Tag is WorkspaceItem deferredImage)
                     items.Add(CaptureFileState(tab, deferredImage with { Title = tab.Text }));
             }
