@@ -822,6 +822,11 @@ internal static class Program
         var directory = Directory.CreateTempSubdirectory("clipai-mixed-note-");
         try
         {
+            using var first = new Bitmap(36, 24);
+            using var second = new Bitmap(2400, 80);
+            first.SetPixel(8, 8, Color.DarkOrange);
+            using (var graphics = Graphics.FromImage(second)) graphics.Clear(Color.White);
+            second.SetPixel(10, 12, Color.DarkBlue);
             using (var window = new PreviewForm(workspaceDirectory: directory.FullName))
             {
                 window.Show();
@@ -829,10 +834,6 @@ internal static class Program
                 MenuClick(window, "ファイル", "新規画像メモ");
                 var note = Find<MixedNote>(window);
                 note.Text = "検証前\n比較\n検証後";
-                using var first = new Bitmap(36, 24);
-                using var second = new Bitmap(note.ClientSize.Width + 100, 80);
-                first.SetPixel(8, 8, Color.DarkOrange);
-                second.SetPixel(10, 12, Color.DarkBlue);
                 PasteAt("比較", first);
                 Equal(1, CountImages(note.Rtf), "First screenshot is embedded");
                 PasteAt("検証後", second);
@@ -864,6 +865,18 @@ internal static class Program
             // RichEdit exposes each embedded picture as a space in its plain text projection.
             Equal("検証前\n 比較\n 検証後", restored.Text.Replace("\uFFFC", " ", StringComparison.Ordinal).ReplaceLineEndings("\n"),
                 "Restored note preserves text order");
+            restored.Focus();
+            restored.Select(restored.Text.IndexOf("検証後", StringComparison.Ordinal) - 1, 1);
+            Clipboard.SetText("コピー前");
+            SendKeys.SendWait("^c");
+            using var copied = Clipboard.GetImage() ?? throw new InvalidOperationException("No selected image on clipboard.");
+            Equal(second.Size, copied.Size, "Clipboard image has its original dimensions");
+            using var pixels = new Bitmap(copied);
+            for (int y = 0; y < second.Height; y++)
+                for (int x = 0; x < second.Width; x++)
+                    if (second.GetPixel(x, y).ToArgb() != pixels.GetPixel(x, y).ToArgb())
+                        throw new InvalidOperationException($"Copied pixel differs at {x},{y}.");
+            Equal(2, CountImages(restored.Rtf), "Copy leaves both images in the note");
             reopened.Close();
         }
         finally { directory.Delete(recursive: true); }
