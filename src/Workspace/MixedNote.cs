@@ -32,8 +32,8 @@ internal sealed class MixedNote : RichTextBox
         if (SelectionLength != 1 || SelectedRtf is not { } rtf) return false;
         try
         {
-            var picture = Regex.Match(rtf, @"\\pict\b[^{}]*?\\pngblip(?:\\[a-z]+-?\d* *|\s)*(?<hex>[0-9A-Fa-f\s]+)\}",
-                RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+            var picture = Regex.Match(rtf, @"\\pngblip(?:\\[a-z]+-?\d*\s*|\s)*(?<hex>89504e470d0a1a0a[0-9a-f\s]*)\}",
+                RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(1));
             if (!picture.Success) return false;
             var hex = picture.Groups["hex"].Value;
             using var source = new MemoryStream(Convert.FromHexString(string.Concat(hex.Where(c => !char.IsWhiteSpace(c)))));
