@@ -12,7 +12,8 @@ internal sealed record WorkspaceItem(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FileNewLine = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] long FileLastWriteUtc = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] long FileLength = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool FileDirty = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool FileDirty = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NoteRtf = null);
 
 internal sealed record WorkspaceSnapshot(
     int SelectedIndex, int NextItemNumber, List<WorkspaceItem> Items,
