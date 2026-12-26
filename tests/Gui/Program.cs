@@ -842,6 +842,25 @@ internal static class Program
                 Equal(1, CountImages(note.Rtf), "Undo removes only the second screenshot");
                 note.Redo();
                 Equal(2, CountImages(note.Rtf), "Redo restores the second screenshot");
+                var before = note.DocumentRtf;
+                note.SelectAll();
+                Clipboard.Clear();
+                note.PasteContent();
+                Equal(before, note.DocumentRtf, "Empty clipboard preserves the selection");
+                var files = new System.Collections.Specialized.StringCollection { Path.Combine(directory.FullName, "fixture.txt") };
+                Clipboard.SetFileDropList(files);
+                note.PasteContent();
+                Equal(before, note.DocumentRtf, "File-only clipboard preserves the selection");
+                var export = Path.Combine(directory.FullName, "note.rtf");
+                Equal(true, window.SaveTabTo(export), "Mixed note exports as RTF");
+                Equal(2, CountImages(File.ReadAllText(export)), "Explicit export retains both images");
+                Equal(false, window.SaveTabTo(Path.Combine(directory.FullName, "note.txt")), "Plain-text export is refused");
+                MenuClick(window, "ファイル", "新規一時画像メモ");
+                var temporary = Find<MixedNote>(Find<TabControl>(window).SelectedTab!);
+                temporary.Text = "一時メモの検査文字列";
+                Clipboard.SetImage(first);
+                temporary.PasteContent();
+                window.DuplicateTab();
                 MenuClick(window, "ファイル", "新規タブ");
                 window.Close();
 
@@ -858,6 +877,9 @@ internal static class Program
             reopened.Show();
             Application.DoEvents();
             var tabs = Find<TabControl>(reopened);
+            using (var snapshot = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory.FullName, WorkspaceStore.SnapshotFileName))))
+                Equal(1, snapshot.RootElement.GetProperty("Items").EnumerateArray()
+                    .Count(item => item.TryGetProperty("NoteRtf", out _)), "Temporary note and duplicate are excluded from recovery");
             tabs.SelectedTab = tabs.TabPages.Cast<TabPage>().Single(tab => tab.Text.StartsWith("画像メモ", StringComparison.Ordinal));
             Application.DoEvents();
             var restored = Find<MixedNote>(reopened);
