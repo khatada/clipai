@@ -14,7 +14,7 @@ internal sealed class MixedNote : RichTextBox
         ClearUndo();
     }
 
-    internal WorkspaceItem Capture(string title) =>
+    internal WorkspaceItem CaptureWorkspaceItem(string title) =>
         new(title, "", "", "", false, null, NoteRtf: Rtf);
 
     internal void PasteContent()
