@@ -867,7 +867,7 @@ internal static class Program
         }
         finally { directory.Delete(recursive: true); }
 
-        static int CountImages(string rtf) => System.Text.RegularExpressions.Regex.Matches(rtf, @"\\pict\b").Count;
+        static int CountImages(string? rtf) => System.Text.RegularExpressions.Regex.Matches(rtf ?? "", @"\\pict\b").Count;
     }
 
     private static void CheckInlineDiff()
