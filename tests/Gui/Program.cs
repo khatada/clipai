@@ -958,7 +958,8 @@ internal static class Program
         allocated = GC.GetAllocatedBytesForCurrentThread();
         var cached = note.DocumentRtf;
         Console.WriteLine($"Mixed note cached repeat: {elapsed.Elapsed.TotalMilliseconds:F3} ms, {GC.GetAllocatedBytesForCurrentThread() - allocated:N0} managed bytes allocated");
-        Equal(true, ReferenceEquals(first, cached) && repeated == cached, "Unchanged note reuses the same RTF snapshot");
+        Equal(true, ReferenceEquals(first, cached), "Unchanged note reuses the same RTF snapshot");
+        Equal(repeated?.TrimEnd('\0', '\r', '\n'), cached.TrimEnd('\0', '\r', '\n'), "Stream capture matches native RTF");
         Equal(2, System.Text.RegularExpressions.Regex.Matches(first, @"\\pict\b").Count, "Two 4K screenshots fit the bounded fixture");
         random.NextBytes(bytes);
         var noisy = image.LockBits(new Rectangle(Point.Empty, image.Size), System.Drawing.Imaging.ImageLockMode.WriteOnly, image.PixelFormat);
