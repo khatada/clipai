@@ -16,6 +16,7 @@ internal sealed partial class PreviewForm : Form
     private readonly Func<byte[], LlmSettings, CancellationToken, Task<string>> readImageText;
     private readonly Label saveStatus = new() { AutoSize = true, Visible = false, Margin = new Padding(8, 7, 0, 0) };
     private const int SaveInterval = 350;
+    private const int MixedNoteQuietInterval = 1000;
     private const int SaveRetryInterval = 1000;
     private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = SaveInterval };
     private readonly Action? beforeWorkspaceSave;
@@ -26,6 +27,7 @@ internal sealed partial class PreviewForm : Form
     private bool workspaceReady;
     private bool loadingRestoredImage;
     private bool workspaceDirty;
+    private long mixedNoteSaveAfter;
     private bool canRetrySave;
     private int nextItemNumber = 1;
 
@@ -442,7 +444,7 @@ internal sealed partial class PreviewForm : Form
         if (view is ImageItemView image) image.IsTemporary = temporary;
         var item = new TabPage(title) { Name = temporary ? "private" : "", ToolTipText = title, Tag = deferredImage };
         RegisterFileState(item, deferredImage, dirty);
-        if (view is MixedNote note) note.TextChanged += (_, _) => MarkFileDirty(item);
+        if (view is MixedNote note) note.TextChanged += (_, _) => MarkMixedNoteDirty(item);
         if (view is TextItemView body)
             body.BodyChanged += () => MarkFileDirty(item);
         if (view is not null)
@@ -465,7 +467,7 @@ internal sealed partial class PreviewForm : Form
         if (item.NoteRtf is { } rtf)
         {
             var note = new MixedNote(rtf);
-            note.TextChanged += (_, _) => MarkFileDirty(page);
+            note.TextChanged += (_, _) => MarkMixedNoteDirty(page);
             page.Controls.Add(note);
             page.Tag = null;
             WindowAppearance.ApplyPalette(note, DarkMode);
@@ -600,9 +602,25 @@ internal sealed partial class PreviewForm : Form
         }
     }
 
+    private void MarkMixedNoteDirty(TabPage page)
+    {
+        // Keep expensive RichEdit capture away from pauses between keystrokes.
+        // Closing still flushes the current snapshot immediately.
+        if (!Temporary(page))
+            mixedNoteSaveAfter = Environment.TickCount64 + MixedNoteQuietInterval;
+        MarkFileDirty(page);
+    }
+
     private async Task SaveInBackgroundAsync()
     {
         saveTimer.Stop();
+        var remaining = mixedNoteSaveAfter - Environment.TickCount64;
+        if (remaining > 0)
+        {
+            saveTimer.Interval = (int)remaining;
+            saveTimer.Start();
+            return;
+        }
         var pending = StartWorkspaceSave();
         if (pending is null)
         {
