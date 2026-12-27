@@ -919,7 +919,7 @@ internal static class Program
         var bytes = new byte[3840 * 2160 * 3];
         for (int i = 0; i < 2; i++)
         {
-            random.NextBytes(bytes);
+            random.NextBytes(bytes.AsSpan(0, 3840 * 36 * 3));
             var data = image.LockBits(new Rectangle(Point.Empty, image.Size), System.Drawing.Imaging.ImageLockMode.WriteOnly, image.PixelFormat);
             try { Marshal.Copy(bytes, 0, data.Scan0, bytes.Length); }
             finally { image.UnlockBits(data); }
@@ -927,6 +927,8 @@ internal static class Program
             note.Select(note.TextLength, 0);
             note.PasteContent();
         }
+        note.Select(note.TextLength, 0);
+        note.SelectedText = "追記";
         var elapsed = Stopwatch.StartNew();
         var allocated = GC.GetAllocatedBytesForCurrentThread();
         var first = note.DocumentRtf;
@@ -940,6 +942,14 @@ internal static class Program
         var cached = note.DocumentRtf;
         Console.WriteLine($"Mixed note cached repeat: {elapsed.Elapsed.TotalMilliseconds:F3} ms, {GC.GetAllocatedBytesForCurrentThread() - allocated:N0} managed bytes allocated");
         Equal(true, ReferenceEquals(first, cached) && repeated == cached, "Unchanged note reuses the same RTF snapshot");
+        Equal(2, System.Text.RegularExpressions.Regex.Matches(first, @"\\pict\b").Count, "Two 4K screenshots fit the bounded fixture");
+        random.NextBytes(bytes);
+        var noisy = image.LockBits(new Rectangle(Point.Empty, image.Size), System.Drawing.Imaging.ImageLockMode.WriteOnly, image.PixelFormat);
+        try { Marshal.Copy(bytes, 0, noisy.Scan0, bytes.Length); }
+        finally { image.UnlockBits(noisy); }
+        note.SelectAll();
+        Equal(false, note.TryPastePicture(image), "High-entropy 4K image exceeds the note budget");
+        Equal(first, note.DocumentRtf, "Oversized paste preserves the whole selection");
     }
 
     private static void CheckInlineDiff()
