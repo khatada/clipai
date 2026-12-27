@@ -1,5 +1,6 @@
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 
 internal sealed class MixedNote : RichTextBox
@@ -31,7 +32,19 @@ internal sealed class MixedNote : RichTextBox
     internal WorkspaceItem CaptureWorkspaceItem(string title) =>
         new(title, "", "", "", false, null, NoteRtf: DocumentRtf);
 
-    internal string DocumentRtf => savedRtf ??= Rtf ?? throw new InvalidOperationException("画像メモを取得できません。");
+    internal string DocumentRtf => savedRtf ??= CaptureRtf();
+
+    private string CaptureRtf()
+    {
+        using var stream = new MemoryStream();
+        SaveFile(stream, RichTextBoxStreamType.RichText);
+        var bytes = stream.GetBuffer().AsSpan(0, checked((int)stream.Length));
+        // Preserve the framework's native code-page handling for non-ASCII output.
+        foreach (var value in bytes)
+            if (value > 127)
+                return Rtf ?? throw new InvalidOperationException("画像メモを取得できません。");
+        return Encoding.ASCII.GetString(bytes);
+    }
 
     internal bool CopySelectedPicture()
     {
