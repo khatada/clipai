@@ -821,6 +821,7 @@ internal static class Program
     private static void CheckMixedNote()
     {
         var directory = Directory.CreateTempSubdirectory("clipai-mixed-note-");
+        var snapshotPath = Path.Combine(directory.FullName, WorkspaceStore.SnapshotFileName);
         try
         {
             using var first = new Bitmap(36, 24);
@@ -852,9 +853,21 @@ internal static class Program
                 Clipboard.SetFileDropList(files);
                 note.PasteContent();
                 Equal(before, note.DocumentRtf, "File-only clipboard preserves the selection");
+                var noteTabs = Find<TabControl>(window);
+                window.FileDecision = message =>
+                {
+                    Equal(true, message.Contains("RTFを書き出して閉じる", StringComparison.Ordinal),
+                        "Close prompt describes external export");
+                    return DialogResult.Cancel;
+                };
+                window.CloseTab(noteTabs.SelectedIndex);
+                window.FileDecision = null;
+                Equal(before, Find<MixedNote>(noteTabs.SelectedTab!).DocumentRtf, "Cancel keeps the editable note");
                 var export = Path.Combine(directory.FullName, "note.rtf");
                 Equal(true, window.SaveTabTo(export), "Mixed note exports as RTF");
-                Equal(2, CountImages(File.ReadAllText(export)), "Explicit export retains both images");
+                using var exported = new RichTextBox { Rtf = File.ReadAllText(export) };
+                Equal(note.Text, exported.Text, "Export preserves Japanese text order");
+                Equal(2, CountImages(exported.Rtf), "Explicit export retains both images");
                 Equal(false, window.SaveTabTo(Path.Combine(directory.FullName, "note.txt")), "Plain-text export is refused");
                 MenuClick(window, "ファイル", "新規一時画像メモ");
                 var temporary = Find<MixedNote>(Find<TabControl>(window).SelectedTab!);
@@ -863,7 +876,9 @@ internal static class Program
                 temporary.PasteContent();
                 window.DuplicateTab();
                 MenuClick(window, "ファイル", "新規タブ");
+                var closeTime = Stopwatch.StartNew();
                 window.Close();
+                Console.WriteLine($"Mixed note close and flush: {closeTime.ElapsedMilliseconds} ms, snapshot {new FileInfo(snapshotPath).Length:N0} bytes");
 
                 void PasteAt(string paragraph, Bitmap image)
                 {
@@ -874,16 +889,18 @@ internal static class Program
                     Application.DoEvents();
                 }
             }
+            var restoreTime = Stopwatch.StartNew();
             using var reopened = new PreviewForm(workspaceDirectory: directory.FullName);
             reopened.Show();
             Application.DoEvents();
             var tabs = Find<TabControl>(reopened);
-            using (var snapshot = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory.FullName, WorkspaceStore.SnapshotFileName))))
+            using (var snapshot = JsonDocument.Parse(File.ReadAllText(snapshotPath)))
                 Equal(1, snapshot.RootElement.GetProperty("Items").EnumerateArray()
                     .Count(item => item.TryGetProperty("NoteRtf", out _)), "Temporary note and duplicate are excluded from recovery");
             tabs.SelectedTab = tabs.TabPages.Cast<TabPage>().Single(tab => tab.Text.StartsWith("画像メモ", StringComparison.Ordinal));
             Application.DoEvents();
             var restored = Find<MixedNote>(reopened);
+            Console.WriteLine($"Mixed note restart and select: {restoreTime.ElapsedMilliseconds} ms including snapshot assertion");
             Equal(2, CountImages(restored.Rtf), "Both images survive saving while the note is inactive");
             // RichEdit exposes each embedded picture as a space in its plain text projection.
             Equal("検証前\n 比較\n 検証後", restored.Text.Replace("\uFFFC", " ", StringComparison.Ordinal).ReplaceLineEndings("\n"),
