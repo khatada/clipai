@@ -72,7 +72,10 @@ internal sealed partial class PreviewForm
                 foreach (var path in files)
                     recent.Add(Path.GetFileName(path), () => OpenRecent(path));
             m.Add("上書き保存", SaveTab, "Ctrl+S", hasContent);
-            m.Add("名前を付けて保存…", SaveTabAs, "Ctrl+Shift+S", hasContent || tabs.SelectedTab is { } page && View(page) is MixedNote);
+            if (tabs.SelectedTab is { } page && View(page) is MixedNote)
+                m.Add("画像メモをRTFに書き出す…", SaveTabAs, "Ctrl+Shift+S");
+            else
+                m.Add("名前を付けて保存…", SaveTabAs, "Ctrl+Shift+S", hasContent);
             var encoding = m.Sub("文字コード");
             encoding.Add("UTF-8", () => SetFileEncoding("utf-8"), enabled: Editor() is not null, check: FileEncodingIs("utf-8"));
             encoding.Add("UTF-8 (BOM付き)", () => SetFileEncoding("utf-8-bom"), enabled: Editor() is not null, check: FileEncodingIs("utf-8-bom"));
