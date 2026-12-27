@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 
 internal sealed class MixedNote : RichTextBox
 {
+    private const int MaxEmbeddedRtfCharacters = 4 * 1024 * 1024;
     private string? savedRtf;
     internal MixedNote(string? rtf = null)
     {
@@ -64,20 +65,35 @@ internal sealed class MixedNote : RichTextBox
                 return;
             }
 
-            using var png = new MemoryStream();
-            image.Save(png, ImageFormat.Png);
-            var scale = Math.Min(1d, Math.Max(100, ClientSize.Width - 32) / (double)image.Width);
-            var width = (int)Math.Max(1, image.Width * scale * 1440 / DeviceDpi);
-            var height = (int)Math.Max(1, image.Height * scale * 1440 / DeviceDpi);
-            SelectedRtf = FormattableString.Invariant(
-                $@"{{\rtf1\ansi{{\pict\pngblip\picw{image.Width}\pich{image.Height}\picwgoal{width}\pichgoal{height}
-{Convert.ToHexString(png.GetBuffer().AsSpan(0, (int)png.Length))}}}}}");
+            if (!TryPastePicture(image)) ShowPictureLimit();
         }
         catch (ExternalException)
         {
             System.Media.SystemSounds.Beep.Play();
         }
     }
+
+    internal bool TryPastePicture(Image image)
+    {
+        if ((long)image.Width * image.Height > 32_000_000) return false;
+        using var png = new MemoryStream();
+        image.Save(png, ImageFormat.Png);
+        // Leave room for hex encoding, line breaks, and picture properties.
+        var estimatedRtfLength = png.Length * 3 + 1024;
+        if (estimatedRtfLength > MaxEmbeddedRtfCharacters ||
+            DocumentRtf.Length + estimatedRtfLength > MaxEmbeddedRtfCharacters) return false;
+        var scale = Math.Min(1d, Math.Max(100, ClientSize.Width - 32) / (double)image.Width);
+        var width = (int)Math.Max(1, image.Width * scale * 1440 / DeviceDpi);
+        var height = (int)Math.Max(1, image.Height * scale * 1440 / DeviceDpi);
+        SelectedRtf = FormattableString.Invariant(
+            $@"{{\rtf1\ansi{{\pict\pngblip\picw{image.Width}\pich{image.Height}\picwgoal{width}\pichgoal{height}
+{Convert.ToHexString(png.GetBuffer().AsSpan(0, (int)png.Length))}}}}}");
+        return true;
+    }
+
+    private void ShowPictureLimit() => MessageBox.Show(this,
+        "画像メモの容量上限に達するため、貼り付けを中止しました。切り抜く範囲を小さくするか、別の画像メモに貼り付けてください。",
+        "画像を貼り付けられません", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
     protected override void WndProc(ref Message m)
     {
