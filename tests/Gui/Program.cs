@@ -879,14 +879,15 @@ internal static class Program
                 var exportTab = noteTabs.SelectedTab!;
                 var exportNote = Find<MixedNote>(exportTab);
                 exportNote.Select(1, 3);
+                var beforeExport = exportNote.DocumentRtf;
                 window.FileDecision = _ => DialogResult.Yes;
                 DriveExportDialog("{ESC}");
                 Equal(exportTab, noteTabs.SelectedTab!, "Canceling the file picker leaves the note open");
-                Equal(before, exportNote.DocumentRtf, "Canceling the file picker preserves the document");
+                Equal(beforeExport, exportNote.DocumentRtf, "Canceling the file picker preserves the document");
                 Equal(1, exportNote.SelectionStart, "Canceling the file picker preserves selection start");
                 Equal(3, exportNote.SelectionLength, "Canceling the file picker preserves selection length");
                 Clipboard.SetText(export);
-                DriveExportDialog("%n^v{ENTER}");
+                DriveExportDialog("%n^a^v{ENTER}");
                 window.FileDecision = null;
                 Equal(false, noteTabs.TabPages.Contains(exportTab), "Successful export closes the duplicate tab");
                 noteTabs.SelectedTab = originalTab;
