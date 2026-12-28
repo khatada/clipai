@@ -444,7 +444,11 @@ internal sealed partial class PreviewForm : Form
         if (view is ImageItemView image) image.IsTemporary = temporary;
         var item = new TabPage(title) { Name = temporary ? "private" : "", ToolTipText = title, Tag = deferredImage };
         RegisterFileState(item, deferredImage, dirty);
-        if (view is MixedNote note) note.TextChanged += (_, _) => MarkMixedNoteDirty(item);
+        if (view is MixedNote note)
+        {
+            note.IsTemporary = temporary;
+            note.TextChanged += (_, _) => MarkMixedNoteDirty(item);
+        }
         if (view is TextItemView body)
             body.BodyChanged += () => MarkFileDirty(item);
         if (view is not null)
