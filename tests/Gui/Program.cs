@@ -887,7 +887,7 @@ internal static class Program
                 Equal(1, exportNote.SelectionStart, "Canceling the file picker preserves selection start");
                 Equal(3, exportNote.SelectionLength, "Canceling the file picker preserves selection length");
                 Clipboard.SetText(export);
-                DriveExportDialog("%n^a^v{ENTER}");
+                DriveExportDialog("%n", "^a", "^v", "{ENTER}");
                 window.FileDecision = null;
                 Equal(false, noteTabs.TabPages.Contains(exportTab), "Successful export closes the duplicate tab");
                 noteTabs.SelectedTab = originalTab;
@@ -942,7 +942,7 @@ internal static class Program
                     catch (IOException) { return false; }
                 }
 
-                void DriveExportDialog(string keys)
+                void DriveExportDialog(params string[] keys)
                 {
                     var sent = false;
                     var started = Stopwatch.StartNew();
@@ -960,7 +960,7 @@ internal static class Program
                         if (dialog == IntPtr.Zero || dialog != GetForegroundWindow()) return;
                         if (sent) return;
                         sent = true;
-                        SendKeys.SendWait(keys);
+                        foreach (var key in keys) SendKeys.SendWait(key);
                     };
                     timer.Start();
                     window.CloseTab(noteTabs.SelectedIndex);
