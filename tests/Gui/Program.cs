@@ -824,11 +824,8 @@ internal static class Program
         var snapshotPath = Path.Combine(directory.FullName, WorkspaceStore.SnapshotFileName);
         try
         {
-            using var first = new Bitmap(36, 24);
-            using var second = new Bitmap(2400, 80);
-            first.SetPixel(8, 8, Color.DarkOrange);
-            using (var graphics = Graphics.FromImage(second)) graphics.Clear(Color.White);
-            second.SetPixel(10, 12, Color.DarkBlue);
+            using var first = ScreenshotFixture(1920, 1080, Color.DarkOrange);
+            using var second = ScreenshotFixture(3840, 2160, Color.DarkBlue);
             using (var window = new PreviewForm(workspaceDirectory: directory.FullName))
             {
                 window.Show();
@@ -844,6 +841,19 @@ internal static class Program
                 Equal(1, CountImages(note.Rtf), "Undo removes only the second screenshot");
                 note.Redo();
                 Equal(2, CountImages(note.Rtf), "Redo restores the second screenshot");
+                note.Select(note.TextLength, 0);
+                note.SelectedText = "\n保存の追記 AUTOSAVE-PROBE";
+                var autosave = Stopwatch.StartNew();
+                var longestPump = TimeSpan.Zero;
+                while (!HasAutosavedEdit() && autosave.Elapsed < TimeSpan.FromSeconds(8))
+                {
+                    var pump = Stopwatch.StartNew();
+                    Application.DoEvents();
+                    if (pump.Elapsed > longestPump) longestPump = pump.Elapsed;
+                    Thread.Sleep(10);
+                }
+                Equal(true, HasAutosavedEdit(), "Edited large note is autosaved before close");
+                Console.WriteLine($"Mixed note screenshot autosave: {autosave.ElapsedMilliseconds} ms including debounce, longest event pump {longestPump.TotalMilliseconds:F1} ms, snapshot {new FileInfo(snapshotPath).Length:N0} bytes");
                 var before = note.DocumentRtf;
                 note.SelectAll();
                 Clipboard.Clear();
@@ -897,8 +907,23 @@ internal static class Program
                     note.Focus();
                     note.Select(note.Text.IndexOf(paragraph, StringComparison.Ordinal), 0);
                     Clipboard.SetImage(image);
+                    using var png = new MemoryStream();
+                    image.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                    var pasteTime = Stopwatch.StartNew();
                     SendKeys.SendWait("^v");
                     Application.DoEvents();
+                    Console.WriteLine($"Mixed note screenshot paste {image.Width}x{image.Height}: PNG {png.Length:N0} bytes, {pasteTime.ElapsedMilliseconds} ms");
+                }
+
+                bool HasAutosavedEdit()
+                {
+                    try
+                    {
+                        using var stream = new FileStream(snapshotPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        using var reader = new StreamReader(stream);
+                        return reader.ReadToEnd().Contains("AUTOSAVE-PROBE", StringComparison.Ordinal);
+                    }
+                    catch (IOException) { return false; }
                 }
             }
             var restoreTime = Stopwatch.StartNew();
@@ -915,7 +940,7 @@ internal static class Program
             Console.WriteLine($"Mixed note restart and select: {restoreTime.ElapsedMilliseconds} ms including snapshot assertion");
             Equal(2, CountImages(restored.Rtf), "Both images survive saving while the note is inactive");
             // RichEdit exposes each embedded picture as a space in its plain text projection.
-            Equal("検証前\n 比較\n 検証後", restored.Text.Replace("\uFFFC", " ", StringComparison.Ordinal).ReplaceLineEndings("\n"),
+            Equal("検証前\n 比較\n 検証後\n保存の追記 AUTOSAVE-PROBE", restored.Text.Replace("\uFFFC", " ", StringComparison.Ordinal).ReplaceLineEndings("\n"),
                 "Restored note preserves text order");
             restored.Focus();
             restored.Select(restored.Text.IndexOf("検証後", StringComparison.Ordinal) - 1, 1);
@@ -937,6 +962,27 @@ internal static class Program
         finally { directory.Delete(recursive: true); }
 
         static int CountImages(string? rtf) => System.Text.RegularExpressions.Regex.Matches(rtf ?? "", @"\\pict\b").Count;
+
+        static Bitmap ScreenshotFixture(int width, int height, Color accent)
+        {
+            var bitmap = new Bitmap(width, height);
+            using var graphics = Graphics.FromImage(bitmap);
+            graphics.ScaleTransform(width / 1920f, height / 1080f);
+            graphics.Clear(Color.WhiteSmoke);
+            using var accentBrush = new SolidBrush(accent);
+            graphics.FillRectangle(accentBrush, 0, 0, 1920, 70);
+            graphics.FillRectangle(Brushes.White, 260, 103, 1580, 910);
+            using var font = new Font("Segoe UI", 18, FontStyle.Regular, GraphicsUnit.Pixel);
+            graphics.DrawString("Local workspace / screenshot fixture", font, Brushes.White, 34, 24);
+            for (int row = 0; row < 18; row++)
+            {
+                var y = 128 + row * 45;
+                graphics.FillRectangle(row % 2 == 0 ? Brushes.AliceBlue : Brushes.White, 288, y, 1520, 44);
+                graphics.DrawString($"Build {row + 1:00}   |   Status: ready   |   Preview content", font, Brushes.Black, 310, y + 11);
+                graphics.FillRectangle(accentBrush, 1710, y + 14, 16 + row * 4, 12);
+            }
+            return bitmap;
+        }
     }
 
     private static void MeasureMixedNoteCapture()
