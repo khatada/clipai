@@ -872,9 +872,21 @@ internal static class Program
                 MenuClick(window, "ファイル", "新規一時画像メモ");
                 var temporary = Find<MixedNote>(Find<TabControl>(window).SelectedTab!);
                 temporary.Text = "一時メモの検査文字列";
+                temporary.Select(0, 0);
                 Clipboard.SetImage(first);
                 temporary.PasteContent();
                 window.DuplicateTab();
+                var duplicate = Find<MixedNote>(Find<TabControl>(window).SelectedTab!);
+                duplicate.Focus();
+                duplicate.Select(0, 1);
+                SendKeys.SendWait("^c");
+                using (var privateCopy = Clipboard.GetImage())
+                    Equal(first.Size, privateCopy?.Size ?? Size.Empty, "Private duplicate copies the original image");
+                Equal(true, ClipboardPrivacy.IsProtected(), "Private mixed image excludes clipboard history");
+                duplicate.Select(1, 2);
+                SendKeys.SendWait("^x");
+                Equal("一時", Clipboard.GetText(), "Private mixed text can be cut");
+                Equal(true, ClipboardPrivacy.IsProtected(), "Private mixed text excludes clipboard history");
                 MenuClick(window, "ファイル", "新規タブ");
                 var closeTime = Stopwatch.StartNew();
                 window.Close();
