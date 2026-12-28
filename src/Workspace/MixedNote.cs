@@ -7,6 +7,7 @@ internal sealed class MixedNote : RichTextBox
 {
     private const int MaxEmbeddedRtfCharacters = 4 * 1024 * 1024;
     private string? savedRtf;
+    internal bool IsTemporary { get; set; }
     internal MixedNote(string? rtf = null)
     {
         Dock = DockStyle.Fill;
@@ -57,12 +58,42 @@ internal sealed class MixedNote : RichTextBox
             var hex = picture.Groups["hex"].Value;
             using var source = new MemoryStream(Convert.FromHexString(string.Concat(hex.Where(c => !char.IsWhiteSpace(c)))));
             using var image = Image.FromStream(source);
-            Clipboard.SetImage(image);
+            WriteClipboard(() => Clipboard.SetImage(image));
             return true;
         }
-        catch (Exception ex) when (ex is ArgumentException or FormatException or ExternalException or RegexMatchTimeoutException)
+        catch (Exception ex) when (ex is ArgumentException or FormatException or ExternalException or RegexMatchTimeoutException or InvalidOperationException)
         {
             return false;
+        }
+    }
+
+    private void WriteClipboard(Action write)
+    {
+        if (FindForm() is PreviewForm owner)
+            owner.WriteClipboard(write, IsTemporary);
+        else if (!IsTemporary)
+            write();
+        else
+            throw new InvalidOperationException("一時画像メモの履歴除外を設定できませんでした。");
+    }
+
+    private void CopyTemporarySelection(bool cut)
+    {
+        if (SelectionLength == 0) return;
+        try
+        {
+            if (!CopySelectedPicture())
+            {
+                var data = new DataObject();
+                data.SetData(DataFormats.UnicodeText, SelectedText);
+                if (SelectedRtf is { } rtf) data.SetData(DataFormats.Rtf, rtf);
+                WriteClipboard(() => Clipboard.SetDataObject(data, true));
+            }
+            if (cut && !ReadOnly) SelectedText = "";
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException)
+        {
+            System.Media.SystemSounds.Beep.Play();
         }
     }
 
@@ -110,6 +141,11 @@ internal sealed class MixedNote : RichTextBox
 
     protected override void WndProc(ref Message m)
     {
+        if (IsTemporary && m.Msg is 0x0300 or 0x0301) // WM_CUT / WM_COPY
+        {
+            CopyTemporarySelection(cut: m.Msg == 0x0300);
+            return;
+        }
         if (m.Msg == 0x0302) // WM_PASTE
         {
             PasteContent();
@@ -120,6 +156,12 @@ internal sealed class MixedNote : RichTextBox
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (IsTemporary && keyData is (Keys.Control | Keys.C) or (Keys.Control | Keys.Insert) or
+            (Keys.Control | Keys.X) or (Keys.Shift | Keys.Delete))
+        {
+            CopyTemporarySelection(cut: keyData is (Keys.Control | Keys.X) or (Keys.Shift | Keys.Delete));
+            return true;
+        }
         if (keyData == (Keys.Control | Keys.C) && CopySelectedPicture()) return true;
         if (keyData is (Keys.Control | Keys.V) or (Keys.Shift | Keys.Insert))
         {
