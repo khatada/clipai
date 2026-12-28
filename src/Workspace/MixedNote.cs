@@ -7,7 +7,7 @@ internal sealed class MixedNote : RichTextBox
 {
     private const int MaxEmbeddedRtfCharacters = 4 * 1024 * 1024;
     private string? savedRtf;
-    internal bool IsTemporary { get; set; }
+    internal bool IsTemporary;
     internal MixedNote(string? rtf = null)
     {
         Dock = DockStyle.Fill;
