@@ -874,7 +874,22 @@ internal static class Program
                 window.FileDecision = null;
                 Equal(before, Find<MixedNote>(noteTabs.SelectedTab!).DocumentRtf, "Cancel keeps the editable note");
                 var export = Path.Combine(directory.FullName, "note.rtf");
-                Equal(true, window.SaveTabTo(export), "Mixed note exports as RTF");
+                var originalTab = noteTabs.SelectedTab!;
+                window.DuplicateTab();
+                var exportTab = noteTabs.SelectedTab!;
+                var exportNote = Find<MixedNote>(exportTab);
+                exportNote.Select(1, 3);
+                window.FileDecision = _ => DialogResult.Yes;
+                DriveExportDialog("{ESC}");
+                Equal(exportTab, noteTabs.SelectedTab!, "Canceling the file picker leaves the note open");
+                Equal(before, exportNote.DocumentRtf, "Canceling the file picker preserves the document");
+                Equal(1, exportNote.SelectionStart, "Canceling the file picker preserves selection start");
+                Equal(3, exportNote.SelectionLength, "Canceling the file picker preserves selection length");
+                Clipboard.SetText(export);
+                DriveExportDialog("%n^v{ENTER}");
+                window.FileDecision = null;
+                Equal(false, noteTabs.TabPages.Contains(exportTab), "Successful export closes the duplicate tab");
+                noteTabs.SelectedTab = originalTab;
                 using var exported = new RichTextBox { Rtf = File.ReadAllText(export) };
                 Equal(note.Text, exported.Text, "Export preserves Japanese text order");
                 Equal(2, CountImages(exported.Rtf), "Explicit export retains both images");
@@ -924,6 +939,31 @@ internal static class Program
                         return reader.ReadToEnd().Contains("AUTOSAVE-PROBE", StringComparison.Ordinal);
                     }
                     catch (IOException) { return false; }
+                }
+
+                void DriveExportDialog(string keys)
+                {
+                    var sent = false;
+                    var started = Stopwatch.StartNew();
+                    using var timer = new System.Windows.Forms.Timer { Interval = 100 };
+                    timer.Tick += (_, _) =>
+                    {
+                        var dialog = FindWindow("#32770", "画像メモをRTFに書き出す");
+                        if (started.Elapsed > TimeSpan.FromSeconds(5))
+                        {
+                            timer.Stop();
+                            sent = false;
+                            SendKeys.SendWait("{ESC}");
+                            return;
+                        }
+                        if (dialog == IntPtr.Zero || dialog != GetForegroundWindow()) return;
+                        if (sent) return;
+                        sent = true;
+                        SendKeys.SendWait(keys);
+                    };
+                    timer.Start();
+                    window.CloseTab(noteTabs.SelectedIndex);
+                    Equal(true, sent, "Native RTF file picker accepted keyboard input");
                 }
             }
             var restoreTime = Stopwatch.StartNew();
@@ -2557,6 +2597,12 @@ internal static class Program
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", EntryPoint = "FindWindowW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string className, string windowName);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 
     private static void MenuClick(Form window, string group, string caption)
     {
