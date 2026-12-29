@@ -833,6 +833,8 @@ internal static class Program
                 MenuClick(window, "ファイル", "新規画像メモ");
                 var note = Find<MixedNote>(window);
                 note.Text = "検証前\n比較\n検証後";
+                note.PicturePasteMeasured = (encode, capacity, insert) => Console.WriteLine(
+                    $"Mixed note paste stages: PNG {encode.TotalMilliseconds:F1} ms, capacity {capacity.TotalMilliseconds:F1} ms, insert {insert.TotalMilliseconds:F1} ms");
                 PasteAt("比較", first);
                 Equal(1, CountImages(note.Rtf), "First screenshot is embedded");
                 note.Select(note.TextLength, 0);
