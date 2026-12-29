@@ -835,6 +835,9 @@ internal static class Program
                 note.Text = "検証前\n比較\n検証後";
                 PasteAt("比較", first);
                 Equal(1, CountImages(note.Rtf), "First screenshot is embedded");
+                note.Select(note.TextLength, 0);
+                note.SelectedText = "\n画像間の編集";
+                // Keep this edit and the next Ctrl+V in the same turn, before autosave captures the RTF.
                 PasteAt("検証後", second);
                 Equal(2, CountImages(note.Rtf), "Second screenshot is embedded independently");
                 note.Undo();
@@ -981,7 +984,7 @@ internal static class Program
             Console.WriteLine($"Mixed note restart and select: {restoreTime.ElapsedMilliseconds} ms including snapshot assertion");
             Equal(2, CountImages(restored.Rtf), "Both images survive saving while the note is inactive");
             // RichEdit exposes each embedded picture as a space in its plain text projection.
-            Equal("検証前\n 比較\n 検証後\n保存の追記 AUTOSAVE-PROBE", restored.Text.Replace("\uFFFC", " ", StringComparison.Ordinal).ReplaceLineEndings("\n"),
+            Equal("検証前\n 比較\n 検証後\n画像間の編集\n保存の追記 AUTOSAVE-PROBE", restored.Text.Replace("\uFFFC", " ", StringComparison.Ordinal).ReplaceLineEndings("\n"),
                 "Restored note preserves text order");
             restored.Focus();
             restored.Select(restored.Text.IndexOf("検証後", StringComparison.Ordinal) - 1, 1);
