@@ -43,9 +43,8 @@ internal sealed class MixedNote : RichTextBox
         SaveFile(stream, RichTextBoxStreamType.RichText);
         var bytes = stream.GetBuffer().AsSpan(0, checked((int)stream.Length));
         // Preserve the framework's native code-page handling for non-ASCII output.
-        foreach (var value in bytes)
-            if (value > 127)
-                return Rtf ?? throw new InvalidOperationException("画像メモを取得できません。");
+        if (!Ascii.IsValid(bytes))
+            return Rtf ?? throw new InvalidOperationException("画像メモを取得できません。");
         return Encoding.ASCII.GetString(bytes);
     }
 
