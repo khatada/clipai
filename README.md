@@ -2,6 +2,8 @@
 
 Windowsのクリップボードからテキストを取り込み、AIで部分編集するWinFormsアプリです。
 
+[スクリーンショット付き利用ガイド](docs/ClipAI-User-Guide.html)（GitHubからHTMLをダウンロードし、ブラウザーで開いてください）
+
 ## 上部メニューと設定
 
 設定画面のボタンには Krypton.Toolkit を使用しています。本文は標準の Windows テキスト入力を維持し、表示フォントは設定で変更できます。
