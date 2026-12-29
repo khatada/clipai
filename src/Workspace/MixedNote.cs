@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -8,6 +9,7 @@ internal sealed class MixedNote : RichTextBox
     private const int MaxEmbeddedRtfCharacters = 4 * 1024 * 1024;
     private string? savedRtf;
     internal bool IsTemporary;
+    internal Action<TimeSpan, TimeSpan, TimeSpan>? PicturePasteMeasured;
     internal MixedNote(string? rtf = null)
     {
         Dock = DockStyle.Fill;
@@ -120,18 +122,24 @@ internal sealed class MixedNote : RichTextBox
     internal bool TryPastePicture(Image image)
     {
         if ((long)image.Width * image.Height > 32_000_000) return false;
+        var measure = PicturePasteMeasured;
+        var started = measure is null ? 0 : Stopwatch.GetTimestamp();
         using var png = new MemoryStream();
         image.Save(png, ImageFormat.Png);
+        var encoded = measure is null ? 0 : Stopwatch.GetTimestamp();
         // Leave room for hex encoding, line breaks, and picture properties.
         var estimatedRtfLength = png.Length * 3 + 1024;
         if (estimatedRtfLength > MaxEmbeddedRtfCharacters ||
             DocumentRtf.Length + estimatedRtfLength > MaxEmbeddedRtfCharacters) return false;
+        var checkedCapacity = measure is null ? 0 : Stopwatch.GetTimestamp();
         var scale = Math.Min(1d, Math.Max(100, ClientSize.Width - 32) / (double)image.Width);
         var width = (int)Math.Max(1, image.Width * scale * 1440 / DeviceDpi);
         var height = (int)Math.Max(1, image.Height * scale * 1440 / DeviceDpi);
         SelectedRtf = FormattableString.Invariant(
             $@"{{\rtf1\ansi{{\pict\pngblip\picw{image.Width}\pich{image.Height}\picwgoal{width}\pichgoal{height}
 {Convert.ToHexString(png.GetBuffer().AsSpan(0, (int)png.Length))}}}}}");
+        measure?.Invoke(Stopwatch.GetElapsedTime(started, encoded),
+            Stopwatch.GetElapsedTime(encoded, checkedCapacity), Stopwatch.GetElapsedTime(checkedCapacity));
         return true;
     }
 
