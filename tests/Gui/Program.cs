@@ -997,6 +997,14 @@ internal static class Program
                 string.Join(", ", System.Text.RegularExpressions.Regex.Matches(restored.SelectedRtf ?? "", @"\\[a-z]+-?\d*")
                     .Select(match => match.Value).Take(60)));
             Equal(second.Size, copied.Size, "Clipboard image has its original dimensions");
+            Clipboard.SetText("コピー前");
+            SendKeys.SendWait("^{INSERT}");
+            using (var alternateCopy = Clipboard.GetImage())
+                Equal(second.Size, alternateCopy?.Size ?? Size.Empty, "Ctrl+Insert copies the original image size");
+            Clipboard.SetText("コピー前");
+            restored.Copy();
+            using (var menuCopy = Clipboard.GetImage())
+                Equal(second.Size, menuCopy?.Size ?? Size.Empty, "WM_COPY copies the original image size");
             using var pixels = new Bitmap(copied);
             for (int y = 0; y < second.Height; y++)
                 for (int x = 0; x < second.Width; x++)
