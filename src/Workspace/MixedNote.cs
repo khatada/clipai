@@ -153,6 +153,8 @@ internal sealed class MixedNote : RichTextBox
             CopyTemporarySelection(cut: m.Msg == 0x0300);
             return;
         }
+        if (m.Msg == 0x0301 && CopySelectedPicture()) // WM_COPY
+            return;
         if (m.Msg == 0x0302) // WM_PASTE
         {
             PasteContent();
@@ -169,7 +171,8 @@ internal sealed class MixedNote : RichTextBox
             CopyTemporarySelection(cut: keyData is (Keys.Control | Keys.X) or (Keys.Shift | Keys.Delete));
             return true;
         }
-        if (keyData == (Keys.Control | Keys.C) && CopySelectedPicture()) return true;
+        if ((keyData is (Keys.Control | Keys.C) or (Keys.Control | Keys.Insert)) && CopySelectedPicture())
+            return true;
         if (keyData is (Keys.Control | Keys.V) or (Keys.Shift | Keys.Insert))
         {
             PasteContent();
