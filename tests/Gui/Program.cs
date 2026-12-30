@@ -671,11 +671,12 @@ internal static class Program
         using (var clipboardImage = new Bitmap(2, 2))
         {
             clipboardImage.SetPixel(0, 0, Color.DarkOrange);
-            Clipboard.SetImage(clipboardImage);
             var copy = FindAction(extracted, "結果をコピー");
             Find<TextBox>(extracted, box => box.AccessibleName == "本文").Clear();
             Application.DoEvents();
             Equal(false, copy.Enabled, "Empty text cannot be copied");
+            Clipboard.SetImage(clipboardImage);
+            Equal(true, Clipboard.ContainsImage(), "Clipboard fixture is available before the copy attempt");
             copy.PerformClick();
             using var preserved = Clipboard.GetImage() ?? throw new InvalidOperationException("Empty copy cleared the clipboard.");
             using var pixels = new Bitmap(preserved);
