@@ -79,6 +79,8 @@ internal sealed partial class PreviewForm
         var view = page.Controls.Count > 0 ? page.Controls[0] : null;
         if (view is TextItemView text)
             closed.Add((CaptureFileState(page, text.CaptureWorkspaceItem(page.Text)), null));
+        else if (view is MixedNote note)
+            closed.Add((CaptureFileState(page, note.CaptureWorkspaceItem(page.Text)), null));
         else if (view is ImageItemView image)
         {
             // Reuse the saved PNG. Transfer ownership of at most one unsaved bitmap.
@@ -110,7 +112,9 @@ internal sealed partial class PreviewForm
             return;
         var (item, pixels) = closed[^1];
         closed.RemoveAt(closed.Count - 1);
-        if (item.ImageId is null)
+        if (item.NoteRtf is { } rtf)
+            AttachItem(item.Title, new MixedNote(rtf), dirty: item.FileDirty);
+        else if (item.ImageId is null)
             AttachItem(item.Title, new TextItemView(item.Source!, editText, item));
         else if (pixels is not null)
             AttachItem(item.Title, CreateImageView(pixels, item.ImageId));

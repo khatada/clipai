@@ -296,6 +296,8 @@ internal static class Program
         CheckConfiguredOcr(window, tabs, imageRequests);
         Console.WriteLine("PASS: screenshot OCR consent, configured LLM request, editable text tab");
         window.Close();
+        CheckMixedNote();
+        MeasureMixedNoteCapture();
         CheckInlineDiff();
         CheckPrioritySuggestionFlow();
         CheckBatchEditing();
@@ -814,6 +816,262 @@ internal static class Program
                 Content = new StringContent("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"抽出された文字"}]}]}""")
             };
         }
+    }
+
+    private static void CheckMixedNote()
+    {
+        var directory = Directory.CreateTempSubdirectory("clipai-mixed-note-");
+        var snapshotPath = Path.Combine(directory.FullName, WorkspaceStore.SnapshotFileName);
+        try
+        {
+            using var first = ScreenshotFixture(1920, 1080, Color.DarkOrange);
+            using var second = ScreenshotFixture(3840, 2160, Color.DarkBlue);
+            using (var window = new PreviewForm(workspaceDirectory: directory.FullName))
+            {
+                window.Show();
+                Application.DoEvents();
+                MenuClick(window, "ファイル", "新規画像メモ");
+                var note = Find<MixedNote>(window);
+                note.Text = "検証前\n比較\n検証後";
+                note.PicturePasteMeasured = (encode, capacity, insert) => Console.WriteLine(
+                    $"Mixed note paste stages: PNG {encode.TotalMilliseconds:F1} ms, capacity {capacity.TotalMilliseconds:F1} ms, insert {insert.TotalMilliseconds:F1} ms");
+                PasteAt("比較", first);
+                Equal(1, CountImages(note.Rtf), "First screenshot is embedded");
+                note.Select(note.TextLength, 0);
+                note.SelectedText = "\n画像間の編集";
+                // Keep this edit and the next Ctrl+V in the same turn, before autosave captures the RTF.
+                PasteAt("検証後", second);
+                Equal(2, CountImages(note.Rtf), "Second screenshot is embedded independently");
+                note.Undo();
+                Equal(1, CountImages(note.Rtf), "Undo removes only the second screenshot");
+                note.Redo();
+                Equal(2, CountImages(note.Rtf), "Redo restores the second screenshot");
+                note.Select(note.TextLength, 0);
+                note.SelectedText = "\n保存の追記 AUTOSAVE-PROBE";
+                var autosave = Stopwatch.StartNew();
+                var longestPump = TimeSpan.Zero;
+                while (!HasAutosavedEdit() && autosave.Elapsed < TimeSpan.FromSeconds(8))
+                {
+                    var pump = Stopwatch.StartNew();
+                    Application.DoEvents();
+                    if (pump.Elapsed > longestPump) longestPump = pump.Elapsed;
+                    Thread.Sleep(10);
+                }
+                Equal(true, HasAutosavedEdit(), "Edited large note is autosaved before close");
+                Console.WriteLine($"Mixed note screenshot autosave: {autosave.ElapsedMilliseconds} ms including debounce, longest event pump {longestPump.TotalMilliseconds:F1} ms, snapshot {new FileInfo(snapshotPath).Length:N0} bytes");
+                var before = note.DocumentRtf;
+                note.SelectAll();
+                Clipboard.Clear();
+                note.PasteContent();
+                Equal(before, note.DocumentRtf, "Empty clipboard preserves the selection");
+                var files = new System.Collections.Specialized.StringCollection { Path.Combine(directory.FullName, "fixture.txt") };
+                Clipboard.SetFileDropList(files);
+                note.PasteContent();
+                Equal(before, note.DocumentRtf, "File-only clipboard preserves the selection");
+                var noteTabs = Find<TabControl>(window);
+                window.FileDecision = message =>
+                {
+                    Equal(true, message.Contains("RTFを書き出して閉じる", StringComparison.Ordinal),
+                        "Close prompt describes external export");
+                    return DialogResult.Cancel;
+                };
+                window.CloseTab(noteTabs.SelectedIndex);
+                window.FileDecision = null;
+                Equal(before, Find<MixedNote>(noteTabs.SelectedTab!).DocumentRtf, "Cancel keeps the editable note");
+                var export = Path.Combine(directory.FullName, "note.rtf");
+                var originalTab = noteTabs.SelectedTab!;
+                window.DuplicateTab();
+                var exportTab = noteTabs.SelectedTab!;
+                var exportNote = Find<MixedNote>(exportTab);
+                exportNote.Select(1, 3);
+                var beforeExport = exportNote.DocumentRtf;
+                window.FileDecision = _ => DialogResult.Yes;
+                DriveExportDialog("{ESC}");
+                Equal(exportTab, noteTabs.SelectedTab!, "Canceling the file picker leaves the note open");
+                Equal(beforeExport, exportNote.DocumentRtf, "Canceling the file picker preserves the document");
+                Equal(1, exportNote.SelectionStart, "Canceling the file picker preserves selection start");
+                Equal(3, exportNote.SelectionLength, "Canceling the file picker preserves selection length");
+                Clipboard.SetText(export);
+                DriveExportDialog("%n", "^a", "^v", "{ENTER}");
+                window.FileDecision = null;
+                Equal(false, noteTabs.TabPages.Contains(exportTab), "Successful export closes the duplicate tab");
+                noteTabs.SelectedTab = originalTab;
+                using var exported = new RichTextBox { Rtf = File.ReadAllText(export) };
+                Equal(note.Text, exported.Text, "Export preserves Japanese text order");
+                Equal(2, CountImages(exported.Rtf), "Explicit export retains both images");
+                Equal(false, window.SaveTabTo(Path.Combine(directory.FullName, "note.txt")), "Plain-text export is refused");
+                MenuClick(window, "ファイル", "新規一時画像メモ");
+                var temporary = Find<MixedNote>(Find<TabControl>(window).SelectedTab!);
+                temporary.Text = "一時メモの検査文字列";
+                temporary.Select(0, 0);
+                Clipboard.SetImage(first);
+                temporary.PasteContent();
+                window.DuplicateTab();
+                var duplicate = Find<MixedNote>(Find<TabControl>(window).SelectedTab!);
+                duplicate.Focus();
+                duplicate.Select(0, 1);
+                SendKeys.SendWait("^c");
+                using (var privateCopy = Clipboard.GetImage())
+                    Equal(first.Size, privateCopy?.Size ?? Size.Empty, "Private duplicate copies the original image");
+                Equal(true, ClipboardPrivacy.IsProtected(), "Private mixed image excludes clipboard history");
+                duplicate.Select(1, 2);
+                SendKeys.SendWait("^x");
+                Equal("一時", Clipboard.GetText(), "Private mixed text can be cut");
+                Equal(true, ClipboardPrivacy.IsProtected(), "Private mixed text excludes clipboard history");
+                MenuClick(window, "ファイル", "新規タブ");
+                var closeTime = Stopwatch.StartNew();
+                window.Close();
+                Console.WriteLine($"Mixed note close and flush: {closeTime.ElapsedMilliseconds} ms, snapshot {new FileInfo(snapshotPath).Length:N0} bytes");
+
+                void PasteAt(string paragraph, Bitmap image)
+                {
+                    note.Focus();
+                    note.Select(note.Text.IndexOf(paragraph, StringComparison.Ordinal), 0);
+                    Clipboard.SetImage(image);
+                    using var png = new MemoryStream();
+                    image.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                    var pasteTime = Stopwatch.StartNew();
+                    SendKeys.SendWait("^v");
+                    Application.DoEvents();
+                    Console.WriteLine($"Mixed note screenshot paste {image.Width}x{image.Height}: PNG {png.Length:N0} bytes, {pasteTime.ElapsedMilliseconds} ms");
+                }
+
+                bool HasAutosavedEdit()
+                {
+                    try
+                    {
+                        using var stream = new FileStream(snapshotPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        using var reader = new StreamReader(stream);
+                        return reader.ReadToEnd().Contains("AUTOSAVE-PROBE", StringComparison.Ordinal);
+                    }
+                    catch (IOException) { return false; }
+                }
+
+                void DriveExportDialog(params string[] keys)
+                {
+                    var sent = false;
+                    var started = Stopwatch.StartNew();
+                    using var timer = new System.Windows.Forms.Timer { Interval = 100 };
+                    timer.Tick += (_, _) =>
+                    {
+                        var dialog = FindWindow("#32770", "画像メモをRTFに書き出す");
+                        if (started.Elapsed > TimeSpan.FromSeconds(5))
+                        {
+                            timer.Stop();
+                            sent = false;
+                            SendKeys.SendWait("{ESC}");
+                            return;
+                        }
+                        if (dialog == IntPtr.Zero || dialog != GetForegroundWindow()) return;
+                        if (sent) return;
+                        sent = true;
+                        foreach (var key in keys) SendKeys.SendWait(key);
+                    };
+                    timer.Start();
+                    window.CloseTab(noteTabs.SelectedIndex);
+                    Equal(true, sent, "Native RTF file picker accepted keyboard input");
+                }
+            }
+            var restoreTime = Stopwatch.StartNew();
+            using var reopened = new PreviewForm(workspaceDirectory: directory.FullName);
+            reopened.Show();
+            Application.DoEvents();
+            var tabs = Find<TabControl>(reopened);
+            using (var snapshot = JsonDocument.Parse(File.ReadAllText(snapshotPath)))
+                Equal(1, snapshot.RootElement.GetProperty("Items").EnumerateArray()
+                    .Count(item => item.TryGetProperty("NoteRtf", out _)), "Temporary note and duplicate are excluded from recovery");
+            tabs.SelectedTab = tabs.TabPages.Cast<TabPage>().Single(tab => tab.Text.StartsWith("画像メモ", StringComparison.Ordinal));
+            Application.DoEvents();
+            var restored = Find<MixedNote>(reopened);
+            Console.WriteLine($"Mixed note restart and select: {restoreTime.ElapsedMilliseconds} ms including snapshot assertion");
+            Equal(2, CountImages(restored.Rtf), "Both images survive saving while the note is inactive");
+            // RichEdit exposes each embedded picture as a space in its plain text projection.
+            Equal("検証前\n 比較\n 検証後\n画像間の編集\n保存の追記 AUTOSAVE-PROBE", restored.Text.Replace("\uFFFC", " ", StringComparison.Ordinal).ReplaceLineEndings("\n"),
+                "Restored note preserves text order");
+            restored.Focus();
+            restored.Select(restored.Text.IndexOf("検証後", StringComparison.Ordinal) - 1, 1);
+            Clipboard.SetText("コピー前");
+            SendKeys.SendWait("^c");
+            using var copied = Clipboard.GetImage() ?? throw new InvalidOperationException(
+                $"No selected image on clipboard. Selection length: {restored.SelectionLength}. RTF controls: " +
+                string.Join(", ", System.Text.RegularExpressions.Regex.Matches(restored.SelectedRtf ?? "", @"\\[a-z]+-?\d*")
+                    .Select(match => match.Value).Take(60)));
+            Equal(second.Size, copied.Size, "Clipboard image has its original dimensions");
+            using var pixels = new Bitmap(copied);
+            for (int y = 0; y < second.Height; y++)
+                for (int x = 0; x < second.Width; x++)
+                    if (second.GetPixel(x, y).ToArgb() != pixels.GetPixel(x, y).ToArgb())
+                        throw new InvalidOperationException($"Copied pixel differs at {x},{y}.");
+            Equal(2, CountImages(restored.Rtf), "Copy leaves both images in the note");
+            reopened.Close();
+        }
+        finally { directory.Delete(recursive: true); }
+
+        static int CountImages(string? rtf) => System.Text.RegularExpressions.Regex.Matches(rtf ?? "", @"\\pict\b").Count;
+
+        static Bitmap ScreenshotFixture(int width, int height, Color accent)
+        {
+            var bitmap = new Bitmap(width, height);
+            using var graphics = Graphics.FromImage(bitmap);
+            graphics.ScaleTransform(width / 1920f, height / 1080f);
+            graphics.Clear(Color.WhiteSmoke);
+            using var accentBrush = new SolidBrush(accent);
+            graphics.FillRectangle(accentBrush, 0, 0, 1920, 70);
+            graphics.FillRectangle(Brushes.White, 260, 103, 1580, 910);
+            using var font = new Font("Segoe UI", 18, FontStyle.Regular, GraphicsUnit.Pixel);
+            graphics.DrawString("Local workspace / screenshot fixture", font, Brushes.White, 34, 24);
+            for (int row = 0; row < 18; row++)
+            {
+                var y = 128 + row * 45;
+                graphics.FillRectangle(row % 2 == 0 ? Brushes.AliceBlue : Brushes.White, 288, y, 1520, 44);
+                graphics.DrawString($"Build {row + 1:00}   |   Status: ready   |   Preview content", font, Brushes.Black, 310, y + 11);
+                graphics.FillRectangle(accentBrush, 1710, y + 14, 16 + row * 4, 12);
+            }
+            return bitmap;
+        }
+    }
+
+    private static void MeasureMixedNoteCapture()
+    {
+        using var note = new MixedNote();
+        note.CreateControl();
+        var random = new Random(20261227);
+        using var image = new Bitmap(3840, 2160, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+        var bytes = new byte[3840 * 2160 * 3];
+        for (int i = 0; i < 2; i++)
+        {
+            random.NextBytes(bytes.AsSpan(0, 3840 * 36 * 3));
+            var data = image.LockBits(new Rectangle(Point.Empty, image.Size), System.Drawing.Imaging.ImageLockMode.WriteOnly, image.PixelFormat);
+            try { Marshal.Copy(bytes, 0, data.Scan0, bytes.Length); }
+            finally { image.UnlockBits(data); }
+            Clipboard.SetImage(image);
+            note.Select(note.TextLength, 0);
+            note.PasteContent();
+        }
+        note.Select(note.TextLength, 0);
+        note.SelectedText = "追記";
+        var elapsed = Stopwatch.StartNew();
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        var first = note.DocumentRtf;
+        Console.WriteLine($"Mixed note 2×4K initial capture: {elapsed.ElapsedMilliseconds} ms, {first.Length:N0} RTF chars, {GC.GetAllocatedBytesForCurrentThread() - allocated:N0} managed bytes allocated");
+        elapsed.Restart();
+        allocated = GC.GetAllocatedBytesForCurrentThread();
+        var repeated = note.Rtf;
+        Console.WriteLine($"Mixed note uncached repeat: {elapsed.ElapsedMilliseconds} ms, {GC.GetAllocatedBytesForCurrentThread() - allocated:N0} managed bytes allocated");
+        elapsed.Restart();
+        allocated = GC.GetAllocatedBytesForCurrentThread();
+        var cached = note.DocumentRtf;
+        Console.WriteLine($"Mixed note cached repeat: {elapsed.Elapsed.TotalMilliseconds:F3} ms, {GC.GetAllocatedBytesForCurrentThread() - allocated:N0} managed bytes allocated");
+        Equal(true, ReferenceEquals(first, cached), "Unchanged note reuses the same RTF snapshot");
+        Equal(repeated?.TrimEnd('\0', '\r', '\n'), cached.TrimEnd('\0', '\r', '\n'), "Stream capture matches native RTF");
+        Equal(2, System.Text.RegularExpressions.Regex.Matches(first, @"\\pict\b").Count, "Two 4K screenshots fit the bounded fixture");
+        random.NextBytes(bytes);
+        var noisy = image.LockBits(new Rectangle(Point.Empty, image.Size), System.Drawing.Imaging.ImageLockMode.WriteOnly, image.PixelFormat);
+        try { Marshal.Copy(bytes, 0, noisy.Scan0, bytes.Length); }
+        finally { image.UnlockBits(noisy); }
+        note.SelectAll();
+        Equal(false, note.TryPastePicture(image), "High-entropy 4K image exceeds the note budget");
+        Equal(first, note.DocumentRtf, "Oversized paste preserves the whole selection");
     }
 
     private static void CheckInlineDiff()
@@ -2345,6 +2603,12 @@ internal static class Program
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", EntryPoint = "FindWindowW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string className, string windowName);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 
     private static void MenuClick(Form window, string group, string caption)
     {
