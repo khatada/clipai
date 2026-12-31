@@ -1013,6 +1013,9 @@ internal static class Program
                     if (second.GetPixel(x, y).ToArgb() != pixels.GetPixel(x, y).ToArgb())
                         throw new InvalidOperationException($"Copied pixel differs at {x},{y}.");
             Equal(2, CountImages(restored.Rtf), "Copy leaves both images in the note");
+            MenuClick(reopened, "編集", "すべて選択");
+            Equal(restored.TextLength, restored.SelectionLength, "Edit menu selects the complete restored note");
+            Equal(2, CountImages(restored.SelectedRtf), "Selection includes both screenshot objects");
             reopened.Close();
         }
         finally { directory.Delete(recursive: true); }
