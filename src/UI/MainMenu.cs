@@ -112,6 +112,7 @@ internal sealed partial class PreviewForm
                 m.Add("元に戻す", note.Undo, "Ctrl+Z", note.CanUndo);
                 m.Add("やり直す", note.Redo, "Ctrl+Y", note.CanRedo);
                 m.Divide();
+                m.Add("切り取り", note.Cut, "Ctrl+X", !note.ReadOnly && note.SelectionLength > 0);
                 m.Add("選択範囲をコピー", note.Copy, "Ctrl+C", note.SelectionLength > 0);
                 m.Add("貼り付け", note.PasteContent, "Ctrl+V", !note.ReadOnly);
                 m.Add("すべて選択", () => { note.Focus(); note.SelectAll(); }, "Ctrl+A", note.TextLength > 0);
