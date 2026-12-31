@@ -107,6 +107,11 @@ internal sealed partial class PreviewForm
         Group("編集(&E)", m =>
         {
             Editor()?.EditMenu(m);
+            if (tabs.SelectedTab is { } active && View(active) is MixedNote note)
+            {
+                m.Add("元に戻す", note.Undo, "Ctrl+Z", note.CanUndo);
+                m.Add("やり直す", note.Redo, "Ctrl+Y", note.CanRedo);
+            }
             if (Picture() is { } picture) m.Add("画像をコピー", () => picture.CopyImage(), "Ctrl+C");
             m.Add("コピーして戻る", CopyAndReturn, "Ctrl+Shift+Enter", Editor() is not null || Picture() is not null);
             m.Add("クリップボードを元に戻す", RestoreClipboard);
