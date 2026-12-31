@@ -111,6 +111,9 @@ internal sealed partial class PreviewForm
             {
                 m.Add("元に戻す", note.Undo, "Ctrl+Z", note.CanUndo);
                 m.Add("やり直す", note.Redo, "Ctrl+Y", note.CanRedo);
+                m.Divide();
+                m.Add("選択範囲をコピー", note.Copy, "Ctrl+C", note.SelectionLength > 0);
+                m.Add("貼り付け", note.PasteContent, "Ctrl+V", !note.ReadOnly);
             }
             if (Picture() is { } picture) m.Add("画像をコピー", () => picture.CopyImage(), "Ctrl+C");
             m.Add("コピーして戻る", CopyAndReturn, "Ctrl+Shift+Enter", Editor() is not null || Picture() is not null);
