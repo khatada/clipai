@@ -1016,6 +1016,13 @@ internal static class Program
             MenuClick(reopened, "編集", "すべて選択");
             Equal(restored.TextLength, restored.SelectionLength, "Edit menu selects the complete restored note");
             Equal(2, CountImages(restored.SelectedRtf), "Selection includes both screenshot objects");
+            restored.Select(restored.Text.IndexOf("検証後", StringComparison.Ordinal), "検証後".Length);
+            MenuClick(reopened, "編集", "切り取り");
+            Equal("検証後", Clipboard.GetText(), "Cut copies the selected Japanese text");
+            Equal(false, restored.Text.Contains("検証後", StringComparison.Ordinal), "Cut removes only the selection");
+            Equal(2, CountImages(restored.Rtf), "Cut preserves both unselected pictures");
+            MenuClick(reopened, "編集", "元に戻す");
+            Equal(true, restored.Text.Contains("検証後", StringComparison.Ordinal), "Undo restores the cut text");
             reopened.Close();
         }
         finally { directory.Delete(recursive: true); }
