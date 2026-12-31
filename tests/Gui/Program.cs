@@ -843,9 +843,9 @@ internal static class Program
                 // Keep this edit and the next Ctrl+V in the same turn, before autosave captures the RTF.
                 PasteAt("検証後", second);
                 Equal(2, CountImages(note.Rtf), "Second screenshot is embedded independently");
-                note.Undo();
+                MenuClick(window, "編集", "元に戻す");
                 Equal(1, CountImages(note.Rtf), "Undo removes only the second screenshot");
-                note.Redo();
+                MenuClick(window, "編集", "やり直す");
                 Equal(2, CountImages(note.Rtf), "Redo restores the second screenshot");
                 note.Select(note.TextLength, 0);
                 note.SelectedText = "\n保存の追記 AUTOSAVE-PROBE";
