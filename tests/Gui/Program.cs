@@ -836,7 +836,7 @@ internal static class Program
                 note.Text = "検証前\n比較\n検証後";
                 note.PicturePasteMeasured = (encode, capacity, insert) => Console.WriteLine(
                     $"Mixed note paste stages: PNG {encode.TotalMilliseconds:F1} ms, capacity {capacity.TotalMilliseconds:F1} ms, insert {insert.TotalMilliseconds:F1} ms");
-                PasteAt("比較", first);
+                PasteAt("比較", first, useMenu: true);
                 Equal(1, CountImages(note.Rtf), "First screenshot is embedded");
                 note.Select(note.TextLength, 0);
                 note.SelectedText = "\n画像間の編集";
@@ -924,7 +924,7 @@ internal static class Program
                 window.Close();
                 Console.WriteLine($"Mixed note close and flush: {closeTime.ElapsedMilliseconds} ms, snapshot {new FileInfo(snapshotPath).Length:N0} bytes");
 
-                void PasteAt(string paragraph, Bitmap image)
+                void PasteAt(string paragraph, Bitmap image, bool useMenu = false)
                 {
                     note.Focus();
                     note.Select(note.Text.IndexOf(paragraph, StringComparison.Ordinal), 0);
@@ -932,7 +932,8 @@ internal static class Program
                     using var png = new MemoryStream();
                     image.Save(png, System.Drawing.Imaging.ImageFormat.Png);
                     var pasteTime = Stopwatch.StartNew();
-                    SendKeys.SendWait("^v");
+                    if (useMenu) MenuClick(window, "編集", "貼り付け");
+                    else SendKeys.SendWait("^v");
                     Application.DoEvents();
                     Console.WriteLine($"Mixed note screenshot paste {image.Width}x{image.Height}: PNG {png.Length:N0} bytes, {pasteTime.ElapsedMilliseconds} ms");
                 }
@@ -1003,9 +1004,9 @@ internal static class Program
             using (var alternateCopy = Clipboard.GetImage())
                 Equal(second.Size, alternateCopy?.Size ?? Size.Empty, "Ctrl+Insert copies the original image size");
             Clipboard.SetText("コピー前");
-            restored.Copy();
+            MenuClick(reopened, "編集", "選択範囲をコピー");
             using (var menuCopy = Clipboard.GetImage())
-                Equal(second.Size, menuCopy?.Size ?? Size.Empty, "WM_COPY copies the original image size");
+                Equal(second.Size, menuCopy?.Size ?? Size.Empty, "Edit menu copies the original image size");
             using var pixels = new Bitmap(copied);
             for (int y = 0; y < second.Height; y++)
                 for (int x = 0; x < second.Width; x++)
