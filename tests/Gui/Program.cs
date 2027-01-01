@@ -1030,6 +1030,10 @@ internal static class Program
             Equal(true, restored.SelectionStart > firstMatch, "F3 selects the next match across embedded images");
             MenuClick(reopened, "編集", "次を検索");
             Equal(firstMatch, restored.SelectionStart, "Find Next wraps back to the first match");
+            SendKeys.SendWait("+{F3}");
+            Equal(true, restored.SelectionStart > firstMatch, "Find Previous wraps to the last match");
+            MenuClick(reopened, "編集", "前を検索");
+            Equal(firstMatch, restored.SelectionStart, "Find Previous selects the earlier match across a picture");
             restored.Select(restored.TextLength, 0);
             Equal(true, restored.FindNextText("検証後"), "Find wraps past the end of a mixed note");
             Equal("検証後", restored.SelectedText, "Find selects the expected Japanese text after a picture");
