@@ -98,6 +98,25 @@ internal sealed class MixedNote : RichTextBox
         }
     }
 
+    internal void ShowFind()
+    {
+        if (QuickDialog.Input(this, "画像メモを検索", SelectedText.Trim()) is not { Length: > 0 } query)
+            return;
+        Focus();
+        if (!FindNextText(query))
+            MessageBox.Show(this, "一致する文章が見つかりませんでした。", "画像メモを検索",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    internal bool FindNextText(string query)
+    {
+        if (query.Length == 0 || TextLength == 0) return false;
+        var start = SelectionStart + SelectionLength;
+        if (start < TextLength && Find(query, start, RichTextBoxFinds.None) >= 0)
+            return true;
+        return start > 0 && Find(query, RichTextBoxFinds.None) >= 0;
+    }
+
     internal void PasteContent()
     {
         try
@@ -165,6 +184,11 @@ internal sealed class MixedNote : RichTextBox
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == (Keys.Control | Keys.F))
+        {
+            ShowFind();
+            return true;
+        }
         if (IsTemporary && keyData is (Keys.Control | Keys.C) or (Keys.Control | Keys.Insert) or
             (Keys.Control | Keys.X) or (Keys.Shift | Keys.Delete))
         {
