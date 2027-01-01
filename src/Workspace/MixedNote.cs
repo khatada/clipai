@@ -116,6 +116,18 @@ internal sealed class MixedNote : RichTextBox
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
+    internal void FindPrevious()
+    {
+        if (findQuery is not { } query || TextLength == 0) return;
+        Focus();
+        var end = SelectionStart;
+        if (end > 0 && Find(query, 0, end, RichTextBoxFinds.Reverse) >= 0)
+            return;
+        if (Find(query, RichTextBoxFinds.Reverse) < 0)
+            MessageBox.Show(this, "一致する文章が見つかりませんでした。", "画像メモを検索",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
     internal bool FindNextText(string query)
     {
         if (query.Length == 0) return false;
@@ -198,6 +210,11 @@ internal sealed class MixedNote : RichTextBox
         if (keyData == (Keys.Control | Keys.F))
         {
             ShowFind();
+            return true;
+        }
+        if (keyData == (Keys.Shift | Keys.F3) && CanFindAgain)
+        {
+            FindPrevious();
             return true;
         }
         if (keyData == Keys.F3 && CanFindAgain)
