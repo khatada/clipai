@@ -8,7 +8,15 @@
 <ol><li>「ファイル → 新規画像メモ」でタブを開き、日本語でメモを書きます。</li><li><kbd>Win+Shift+S</kbd> で画面を切り抜き、画像メモの挿入位置にカーソルを置いて <kbd>Ctrl+V</kbd>。画像の下に文章を続け、同じ手順で次の画像も貼れます。</li><li>再利用する画像1枚だけを選び、<kbd>Ctrl+C</kbd> または右クリックの「選択した画像を原寸でコピー」。貼り付け先のアプリで <kbd>Ctrl+V</kbd> を押します。</li><li>次回も編集するなら、画像メモのタブを開いたままClipAIを終了します。通常の画像メモは次回起動時に復元されます。</li></ol>
 <p>外部アプリで開くファイルが必要なら、保存操作で画像付きRTFを書き出せます。タブを閉じるときに書き出すこともできます。再起動後に残したくない場合は「ファイル → 新規一時画像メモ」を選びます。このタブは自動復元されません。</p>
 <p><kbd>Ctrl+Shift+V</kbd> で取り込むと、上の手順どおり単独の画像タブが開きます。文章の途中へ貼るときは画像メモ内で <kbd>Ctrl+V</kbd> を使います。</p>
-<p><small>v0.1.275から利用できます。<a href="https://github.com/khatada/clipai/actions/runs/52641830319">Windows GUIテスト</a>では、合成クリップボード画像2枚の貼り付け、復元と原寸での再コピーを確認しました。実際の Snipping Tool と日本語 IME での操作は未検証です。</small></p></section>
+<h3>画像メモの編集メニュー</h3>
+<table><thead><tr><th scope="col">操作</th><th scope="col">キー</th><th scope="col">使い方</th></tr></thead><tbody>
+<tr><th scope="row">元に戻す／やり直す</th><td><kbd>Ctrl+Z</kbd>／<kbd>Ctrl+Y</kbd></td><td>貼り付けや切り取りを取り消し、必要ならやり直します。</td></tr>
+<tr><th scope="row">切り取り</th><td><kbd>Ctrl+X</kbd></td><td>選択した範囲をクリップボードに移します。範囲外の文章や画像は残ります。</td></tr>
+<tr><th scope="row">選択範囲をコピー</th><td><kbd>Ctrl+C</kbd>／<kbd>Ctrl+Insert</kbd></td><td>画像1枚だけを選択すると、元の解像度でコピーできます。</td></tr>
+<tr><th scope="row">貼り付け</th><td><kbd>Ctrl+V</kbd></td><td>カーソル位置に挿入します。置き換える範囲を選択していれば、その範囲に貼り付けます。</td></tr>
+<tr><th scope="row">すべて選択</th><td><kbd>Ctrl+A</kbd></td><td>現在のメモの文章と画像をまとめて選択します。</td></tr>
+</tbody></table>
+<p><small>画像メモはv0.1.275から利用できます。上記の編集メニューは<a href="https://github.com/khatada/clipai/releases/latest">最新のWindows版</a>で利用できます。<a href="https://github.com/khatada/clipai/actions/runs/52641830319">Windows GUIテスト</a>では、合成クリップボード画像2枚の貼り付け、復元と原寸での再コピーを確認しました。実際の Snipping Tool と日本語 IME での操作は未検証です。</small></p></section>
 <section id="save"><h2>4. 保存と復元を使い分ける</h2><ul><li><kbd>Ctrl+O</kbd> でファイルを開く。<kbd>Ctrl+S</kbd> で保存、<kbd>Ctrl+Shift+S</kbd> で名前を付けて保存。ドラッグ＆ドロップは元ファイルと関連付けない作業コピーになります。</li><li>開いた通常タブはローカルに自動保存され、次回起動時に復元されます。外部ファイルとして残す場合は明示的に保存してください。</li><li>再起動後に残したくない内容は、タブを「一時タブ」にします。一時タブは自動保存・閉じたタブ履歴・AI通信ログの対象外です。</li></ul><p><a href="https://github.com/khatada/clipai/blob/main/README.md">公式READMEと追加ショートカット</a></p></section><section id="features"><h2>機能一覧</h2><table><thead><tr><th>カテゴリ</th><th>主な機能</th></tr></thead><tbody>
 <tr><th scope="row"><a href="#feature-input">取り込み・コピー</a></th><td>新規タブ取り込み、形式選択、追記、整形結果のコピー</td></tr>
 <tr><th scope="row"><a href="#feature-edit">本文編集・検索</a></th><td>検索、置換、行加工、Undo／Redo</td></tr>
