@@ -8,6 +8,9 @@ internal sealed class MixedNote : RichTextBox
 {
     private const int MaxEmbeddedRtfCharacters = 4 * 1024 * 1024;
     private string? savedRtf;
+    private string? findQuery;
+
+    internal bool CanFindAgain => findQuery is not null;
     internal bool IsTemporary;
     internal Action<TimeSpan, TimeSpan, TimeSpan>? PicturePasteMeasured;
     internal MixedNote(string? rtf = null)
@@ -102,15 +105,22 @@ internal sealed class MixedNote : RichTextBox
     {
         if (QuickDialog.Input(this, "画像メモを検索", SelectedText.Trim()) is not { Length: > 0 } query)
             return;
-        Focus();
-        if (!FindNextText(query))
+        FindNextText(query);
+    }
+
+    internal void FindAgain()
+    {
+        if (findQuery is { } query && !FindNextText(query))
             MessageBox.Show(this, "一致する文章が見つかりませんでした。", "画像メモを検索",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     internal bool FindNextText(string query)
     {
-        if (query.Length == 0 || TextLength == 0) return false;
+        if (query.Length == 0) return false;
+        findQuery = query;
+        if (TextLength == 0) return false;
+        Focus();
         var start = SelectionStart + SelectionLength;
         if (start < TextLength && Find(query, start, RichTextBoxFinds.None) >= 0)
             return true;
@@ -187,6 +197,11 @@ internal sealed class MixedNote : RichTextBox
         if (keyData == (Keys.Control | Keys.F))
         {
             ShowFind();
+            return true;
+        }
+        if (keyData == Keys.F3 && CanFindAgain)
+        {
+            FindAgain();
             return true;
         }
         if (IsTemporary && keyData is (Keys.Control | Keys.C) or (Keys.Control | Keys.Insert) or
