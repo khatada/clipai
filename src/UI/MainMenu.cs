@@ -116,6 +116,7 @@ internal sealed partial class PreviewForm
                 m.Add("選択範囲をコピー", note.Copy, "Ctrl+C", note.SelectionLength > 0);
                 m.Add("貼り付け", note.PasteContent, "Ctrl+V", !note.ReadOnly);
                 m.Add("すべて選択", () => { note.Focus(); note.SelectAll(); }, "Ctrl+A", note.TextLength > 0);
+                m.Add("検索…", note.ShowFind, "Ctrl+F");
             }
             if (Picture() is { } picture) m.Add("画像をコピー", () => picture.CopyImage(), "Ctrl+C");
             m.Add("コピーして戻る", CopyAndReturn, "Ctrl+Shift+Enter", Editor() is not null || Picture() is not null);
