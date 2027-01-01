@@ -1023,6 +1023,13 @@ internal static class Program
             Equal(2, CountImages(restored.Rtf), "Cut preserves both unselected pictures");
             MenuClick(reopened, "編集", "元に戻す");
             Equal(true, restored.Text.Contains("検証後", StringComparison.Ordinal), "Undo restores the cut text");
+            restored.Select(0, 0);
+            Equal(true, restored.FindNextText("検証"), "Repeated text is searchable");
+            var firstMatch = restored.SelectionStart;
+            SendKeys.SendWait("{F3}");
+            Equal(true, restored.SelectionStart > firstMatch, "F3 selects the next match across embedded images");
+            MenuClick(reopened, "編集", "次を検索");
+            Equal(firstMatch, restored.SelectionStart, "Find Next wraps back to the first match");
             restored.Select(restored.TextLength, 0);
             Equal(true, restored.FindNextText("検証後"), "Find wraps past the end of a mixed note");
             Equal("検証後", restored.SelectedText, "Find selects the expected Japanese text after a picture");
