@@ -16,6 +16,12 @@
 <tr><th scope="row">貼り付け</th><td><kbd>Ctrl+V</kbd></td><td>カーソル位置に挿入します。置き換える範囲を選択していれば、その範囲に貼り付けます。</td></tr>
 <tr><th scope="row">すべて選択</th><td><kbd>Ctrl+A</kbd></td><td>現在のメモの文章と画像をまとめて選択します。</td></tr>
 </tbody></table>
+<h3>画像メモ内の文章を探す</h3>
+<ol>
+<li><kbd>Ctrl+F</kbd> または「編集 → 検索」で検索語を入力します。文字を選択して開くとその文字が入り、選択していなければ同じメモで前回使った検索語が表示されます。</li>
+<li><kbd>F3</kbd>（「次を検索」）で次の一致へ、<kbd>Shift+F3</kbd>（「前を検索」）で前の一致へ移動します。文末または先頭に達すると反対側へ折り返します。</li>
+</ol>
+<p>検索対象はメモに入力した文章です。検索語はそのメモを開いている間だけ保持されます。</p>
 <p><small>画像メモはv0.1.275から利用できます。上記の編集メニューは<a href="https://github.com/khatada/clipai/releases/latest">最新のWindows版</a>で利用できます。<a href="https://github.com/khatada/clipai/actions/runs/52641830319">Windows GUIテスト</a>では、合成クリップボード画像2枚の貼り付け、復元と原寸での再コピーを確認しました。実際の Snipping Tool と日本語 IME での操作は未検証です。</small></p></section>
 <section id="save"><h2>4. 保存と復元を使い分ける</h2><ul><li><kbd>Ctrl+O</kbd> でファイルを開く。<kbd>Ctrl+S</kbd> で保存、<kbd>Ctrl+Shift+S</kbd> で名前を付けて保存。ドラッグ＆ドロップは元ファイルと関連付けない作業コピーになります。</li><li>開いた通常タブはローカルに自動保存され、次回起動時に復元されます。外部ファイルとして残す場合は明示的に保存してください。</li><li>再起動後に残したくない内容は、タブを「一時タブ」にします。一時タブは自動保存・閉じたタブ履歴・AI通信ログの対象外です。</li></ul><p><a href="https://github.com/khatada/clipai/blob/main/README.md">公式READMEと追加ショートカット</a></p></section><section id="features"><h2>機能一覧</h2><table><thead><tr><th>カテゴリ</th><th>主な機能</th></tr></thead><tbody>
 <tr><th scope="row"><a href="#feature-input">取り込み・コピー</a></th><td>新規タブ取り込み、形式選択、追記、整形結果のコピー</td></tr>
