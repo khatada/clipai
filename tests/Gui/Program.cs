@@ -848,7 +848,21 @@ internal static class Program
                 MenuClick(window, "編集", "やり直す");
                 Equal(2, CountImages(note.Rtf), "Redo restores the second screenshot");
                 note.Select(note.TextLength, 0);
-                note.SelectedText = "\n保存の追記 AUTOSAVE-PROBE";
+                var resumeTabs = Find<TabControl>(window);
+                var resumeTab = resumeTabs.SelectedTab!;
+                var resumeOffset = note.SelectionStart;
+                note.Focus();
+                MenuClick(window, "ファイル", "新規タブ");
+                var otherBody = Find<TextBox>(resumeTabs.SelectedTab!, box => box.AccessibleName == "本文");
+                otherBody.Text = "別タブの下書き";
+                resumeTabs.SelectedTab = resumeTab;
+                Application.DoEvents();
+                note.Focus();
+                Equal(resumeOffset, note.SelectionStart, "Returning to the image note preserves the insertion point");
+                Equal(0, note.SelectionLength, "Returning to the image note preserves the collapsed selection");
+                Clipboard.SetText("\n保存の追記 AUTOSAVE-PROBE");
+                SendKeys.SendWait("^v");
+                Equal("別タブの下書き", otherBody.Text, "Input after switching back leaves the other draft intact");
                 var autosave = Stopwatch.StartNew();
                 var longestPump = TimeSpan.Zero;
                 while (!HasAutosavedEdit() && autosave.Elapsed < TimeSpan.FromSeconds(8))
