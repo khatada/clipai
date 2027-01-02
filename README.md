@@ -2,7 +2,7 @@
 
 Windowsのクリップボードからテキストを取り込み、AIで部分編集するWinFormsアプリです。
 
-[スクリーンショット付き利用ガイド](docs/ClipAI-User-Guide.html)（GitHubからHTMLをダウンロードし、ブラウザーで開いてください）
+[スクリーンショット付き利用ガイド](docs/ClipAI-User-Guide.md)
 
 ## 上部メニューと設定
 
