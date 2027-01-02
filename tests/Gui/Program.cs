@@ -1034,6 +1034,22 @@ internal static class Program
             Equal(true, restored.SelectionStart > firstMatch, "Find Previous wraps to the last match");
             MenuClick(reopened, "編集", "前を検索");
             Equal(firstMatch, restored.SelectionStart, "Find Previous selects the earlier match across a picture");
+            restored.Select(firstMatch, 0);
+            string? reopenedQuery = null;
+            using (var closeFind = new System.Windows.Forms.Timer { Interval = 50 })
+            {
+                closeFind.Tick += (_, _) =>
+                {
+                    var dialog = Application.OpenForms.Cast<Form>().FirstOrDefault(form => form.Text == "画像メモを検索");
+                    if (dialog is null) return;
+                    reopenedQuery = dialog.Controls.OfType<TextBox>().Single().Text;
+                    dialog.DialogResult = DialogResult.Cancel;
+                };
+                closeFind.Start();
+                restored.ShowFind();
+            }
+            Equal("検証", reopenedQuery, "Reopening Find without a selection prefills the last term");
+            Equal(firstMatch, restored.SelectionStart, "Cancelling Find preserves the caret");
             restored.Select(restored.TextLength, 0);
             Equal(true, restored.FindNextText("検証後"), "Find wraps past the end of a mixed note");
             Equal("検証後", restored.SelectedText, "Find selects the expected Japanese text after a picture");
