@@ -103,7 +103,9 @@ internal sealed class MixedNote : RichTextBox
 
     internal void ShowFind()
     {
-        if (QuickDialog.Input(this, "画像メモを検索", SelectedText.Trim()) is not { Length: > 0 } query)
+        var selected = SelectedText.Trim();
+        var initial = selected.Length > 0 ? selected : findQuery ?? "";
+        if (QuickDialog.Input(this, "画像メモを検索", initial) is not { Length: > 0 } query)
             return;
         findQuery = query;
         FindAgain();
